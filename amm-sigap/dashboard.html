@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Dashboard - AMM SIGAP</title>
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<div id="shell" class="app">
+  <main class="main">
+    <header id="topbar" class="topbar" data-title="Selamat Datang, Admin Produksi 👋" data-sub="Manpower Departement Produksi"></header>
+    <div class="content">
+      <!-- KPI Row -->
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-ic">👥</div><div class="kpi-info"><div class="lbl">Total Operator Aktif</div><div class="num" id="kOp">0 <span class="unit">Orang</span></div><div class="tag" id="kOpTag">Day Shift</div></div></div>
+        <div class="kpi"><div class="kpi-ic">🚚</div><div class="kpi-info"><div class="lbl">Total Fleet Aktif</div><div class="num" id="kFleet">0 <span class="unit">Fleet</span></div><div class="tag" id="kFleetTag">Day Shift</div></div></div>
+        <div class="kpi"><div class="kpi-ic">🚜</div><div class="kpi-info"><div class="lbl">Total Unit / Equipment</div><div class="num" id="kUnit">0 <span class="unit">Unit</span></div><div class="tag">Aktif</div></div></div>
+        <div class="kpi"><div class="kpi-ic">📍</div><div class="kpi-info"><div class="lbl">Total Lokasi / PIT</div><div class="num" id="kLok">0 <span class="unit">Lokasi</span></div><div class="tag">Aktif</div></div></div>
+        <div class="kpi"><div class="kpi-ic">👥</div><div class="kpi-info"><div class="lbl">Total Group Leader</div><div class="num" id="kGL">0 <span class="unit">Orang</span></div><div class="tag">Aktif</div></div></div>
+      </div>
+
+      <!-- Row 3 -->
+      <div class="row-3">
+        <!-- Donut: fleet per PIT -->
+        <div class="card">
+          <h3 id="ringkasanFleetTitle">Ringkasan Fleet Day Shift</h3>
+          <div style="position:relative;display:flex;justify-content:center;align-items:center;height:160px;" class="donut">
+            <svg width="160" height="160" viewBox="0 0 160 160" id="donutSvg"></svg>
+            <div class="center"><div class="num" id="donutNum">0</div><div class="lbl">Total Fleet</div></div>
+          </div>
+          <div id="donutLegend" style="margin-top:14px;"></div>
+          <button class="btn btn-outline" style="width:100%;margin-top:14px;background:#fef2f2;color:#dc2626;border:none;" onclick="location.href='fleet-setting.html'">Lihat Detail Fleet</button>
+        </div>
+        <!-- Shift info -->
+        <div class="card">
+          <div class="flex-between">
+            <h3>Informasi Shift Berjalan</h3>
+            <button class="btn btn-outline" onclick="editShift()">✏️ Edit</button>
+          </div>
+          <div id="shiftInfo"></div>
+          <button class="btn btn-outline" style="width:100%;margin-top:14px;background:#fef2f2;color:#dc2626;border:none;" onclick="showStruktur()">Lihat Struktur Leader</button>
+        </div>
+        <!-- Activities -->
+        <div class="card">
+          <h3>Aktivitas Terbaru</h3>
+          <div id="activities"></div>
+          <button class="btn btn-outline" style="width:100%;margin-top:14px;background:#fef2f2;color:#dc2626;border:none;" onclick="App.showActivities()">Lihat Semua Aktivitas</button>
+        </div>
+      </div>
+
+      <!-- Row bottom -->
+      <div class="row-3" style="margin-top:16px;">
+        <div class="card">
+          <h3>Distribusi Operator per Unit</h3>
+          <div id="opDist"></div>
+          <button class="btn btn-outline" style="width:100%;margin-top:14px;background:#fef2f2;color:#dc2626;border:none;" onclick="location.href='unit.html'">Lihat Detail Unit</button>
+        </div>
+        <div class="card">
+          <h3>Fleet per PIT</h3>
+          <div id="fleetPit" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;"></div>
+          <button class="btn btn-outline" style="width:100%;margin-top:14px;background:#fef2f2;color:#dc2626;border:none;" onclick="location.href='lokasi.html'">Lihat Semua PIT</button>
+        </div>
+        <div class="card">
+          <h3>Shift Berikutnya</h3>
+          <div id="nextShiftCard" style="background:linear-gradient(135deg,#1f2937,#374151);color:#fff;border-radius:12px;padding:24px;text-align:center;margin-top:8px;">
+            <!-- Diisi via JS -->
+          </div>
+          <button class="btn btn-outline" style="width:100%;margin-top:14px;background:#fef2f2;color:#dc2626;border:none;">Lihat Jadwal Shift</button>
+        </div>
+      </div>
+    </div>
+    <div style="text-align:center;padding:18px;font-size:12px;color:#9ca3af;">© 2026 PT Antareja Mahada Makmur. All rights reserved.</div>
+  </main>
+</div>
+<script src="assets/db.js"></script>
+<script src="assets/logo.js"></script>
+<script src="assets/app.js"></script>
+<script>
+App.init('dashboard');
+
+function loadDashboard(){
+  const data = DB.load();
+  document.getElementById('kOp').innerHTML = `${data.operators.length} <span class="unit">Orang</span>`;
+  document.getElementById('kFleet').innerHTML = `${data.fleets.length} <span class="unit">Fleet</span>`;
+  document.getElementById('kUnit').innerHTML = `${data.units.filter(u=>u.status==='Aktif').length} <span class="unit">Unit</span>`;
+  document.getElementById('kLok').innerHTML = `${data.lokasi.length} <span class="unit">Lokasi</span>`;
+  document.getElementById('kGL').innerHTML = `${data.groupLeaders.length} <span class="unit">Orang</span>`;
+
+  // Donut
+  const pits = {};
+  data.fleets.forEach(f=>pits[f.pit] = (pits[f.pit]||0)+1);
+  const colors = {'PIT 3':'#2563eb','PIT 4':'#dc2626','PIT 5':'#eab308','EMIRATES':'#16a34a','DISPOSAL RL50':'#9333ea'};
+  const total = data.fleets.length;
+  document.getElementById('donutNum').textContent = total;
+
+  const svg = document.getElementById('donutSvg');
+  let cum = 0;
+  const r=70,c=80;
+  let html='';
+  Object.keys(pits).forEach(k=>{
+    const v = pits[k];
+    const pct = v/total;
+    const a1 = cum * 2*Math.PI;
+    const a2 = (cum+pct)*2*Math.PI;
+    const x1 = c+r*Math.cos(a1), y1 = c+r*Math.sin(a1);
+    const x2 = c+r*Math.cos(a2), y2 = c+r*Math.sin(a2);
+    const large = pct>0.5?1:0;
+    const path = `M ${c} ${c} L ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2} Z`;
+    html += `<path d="${path}" fill="${colors[k]||'#999'}"/>`;
+    cum += pct;
+  });
+  html += `<circle cx="${c}" cy="${c}" r="46" fill="#fff"/>`;
+  svg.innerHTML = html;
+
+  // Legend
+  let leg = '';
+  Object.keys(pits).forEach(k=>{
+    leg += `<div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;border-bottom:1px solid #f3f4f6;">
+      <span><span style="width:10px;height:10px;background:${colors[k]||'#999'};display:inline-block;border-radius:50%;margin-right:6px;"></span>${k}</span>
+      <span style="color:#6b7280;">${pits[k]} Fleet</span>
+    </div>`;
+  });
+  document.getElementById('donutLegend').innerHTML = leg;
+
+  // Shift info
+  renderShiftInfo();
+
+  // Activities
+  document.getElementById('activities').innerHTML = (data.activities||[]).slice(0,4).map(a=>`
+    <div style="padding:10px 0;border-bottom:1px solid #f3f4f6;display:flex;gap:10px;">
+      <div style="width:30px;height:30px;border-radius:8px;background:#fee2e2;color:#dc2626;display:flex;align-items:center;justify-content:center;flex-shrink:0;">🚛</div>
+      <div style="flex:1;">
+        <div style="font-size:13px;line-height:1.4;">${a.teks}</div>
+        <div style="font-size:11px;color:#9ca3af;margin-top:2px;">Oleh ${a.oleh}</div>
+      </div>
+      <div style="font-size:11px;color:#9ca3af;flex-shrink:0;">${a.waktu}</div>
+    </div>
+  `).join('');
+
+  // Op distribution
+  const dist = {};
+  data.operators.forEach(o=>{
+    const u = o.units[0]||'Lainnya';
+    dist[u] = (dist[u]||0)+1;
+  });
+  const max = Math.max(...Object.values(dist));
+  document.getElementById('opDist').innerHTML = Object.keys(dist).map(k=>{
+    const pct = (dist[k]/max)*100;
+    const ttl = data.operators.length;
+    const real = ((dist[k]/ttl)*100).toFixed(1);
+    return `<div class="progress-row"><div class="lbl">${unitLabel(k)}</div><div class="bar"><div style="width:${pct}%;"></div></div><div class="num">${dist[k]} (${real}%)</div></div>`;
+  }).join('');
+
+  // Fleet per PIT
+  const icons = {'PIT 3':'🚛','PIT 4':'🚚','PIT 5':'🏗️','EMIRATES':'🚜','DISPOSAL RL50':'🚒'};
+  let fhtml='';
+  Object.keys(pits).slice(0,4).forEach(k=>{
+    fhtml += `<div style="background:#fef2f2;padding:14px;border-radius:10px;text-align:center;">
+      <div style="font-size:11px;font-weight:600;color:#374151;margin-bottom:8px;">${k}</div>
+      <div style="font-size:24px;margin-bottom:4px;">${icons[k]||'🚚'}</div>
+      <div style="font-weight:700;font-size:18px;">${pits[k]} <span style="font-size:11px;color:#6b7280;">Fleet</span></div>
+    </div>`;
+  });
+  document.getElementById('fleetPit').innerHTML = fhtml;
+  
+  // Render shift dynamic
+  renderNextShift();
+  updateShiftTags();
+}
+
+function renderShiftInfo(){
+  const info = DB.getShiftInfo();
+  const shift = App.getCurrentShift();
+  document.getElementById('shiftInfo').innerHTML = `
+    <table style="width:100%;font-size:13px;">
+      <tr><td style="padding:8px 0;color:#6b7280;">Tanggal</td><td style="text-align:right;font-weight:600;">${App.todayLong()}</td></tr>
+      <tr><td style="padding:8px 0;color:#6b7280;">Jam Sekarang</td><td style="text-align:right;font-weight:600;color:#dc2626;" id="shiftLiveTime">${App.currentTime()} WIB</td></tr>
+      <tr><td style="padding:8px 0;color:#6b7280;">Shift Berjalan</td><td style="text-align:right;font-weight:600;">${shift.name} ${shift.icon} <span style="color:#9ca3af;font-weight:400;font-size:11px;">(${shift.start}-${shift.end})</span></td></tr>
+      <tr><td style="padding:8px 0;color:#6b7280;vertical-align:top;">Koordinator PIT</td>
+          <td style="text-align:right;"><div class="editable" onclick="editShiftField('koordinator')">
+            <strong>${info.koordinator.nama}</strong><div style="font-size:11px;color:#6b7280;">${info.koordinator.noHp}</div>
+          </div></td></tr>
+      <tr><td style="padding:8px 0;color:#6b7280;vertical-align:top;">Section Head</td>
+          <td style="text-align:right;"><div class="editable" onclick="editShiftField('sectionHead')">
+            <strong>${info.sectionHead.nama}</strong><div style="font-size:11px;color:#6b7280;">${info.sectionHead.noHp}</div>
+          </div></td></tr>
+      <tr><td style="padding:8px 0;color:#6b7280;vertical-align:top;">Dept Head</td>
+          <td style="text-align:right;"><div class="editable" onclick="editShiftField('deptHead')">
+            <strong>${info.deptHead.nama}</strong><div style="font-size:11px;color:#6b7280;">${info.deptHead.noHp}</div>
+          </div></td></tr>
+    </table>`;
+}
+
+function renderNextShift(){
+  const next = App.getNextShift();
+  // Hitung tanggal next shift
+  const now = new Date();
+  let nextDate = new Date(now);
+  if(next.isDay){
+    // Next is day shift = besok pagi
+    nextDate.setDate(nextDate.getDate() + 1);
+  }
+  // Else: next is night shift = sore ini jam 19:00, jadi tanggal sama
+  
+  const dateStr = nextDate.toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  const bgGradient = next.isDay 
+    ? 'linear-gradient(135deg,#fbbf24,#f59e0b)' 
+    : 'linear-gradient(135deg,#1f2937,#374151)';
+  
+  const card = document.getElementById('nextShiftCard');
+  if(card){
+    card.style.background = bgGradient;
+    card.innerHTML = `
+      <div style="font-size:36px;">${next.icon}</div>
+      <h2 style="margin:8px 0;font-size:22px;">${next.name}</h2>
+      <div style="opacity:.85;">${dateStr}</div>
+      <div style="font-size:18px;font-weight:700;margin-top:8px;">${next.start} - ${next.end}</div>
+    `;
+  }
+}
+
+function updateShiftTags(){
+  const shift = App.getCurrentShift();
+  const opTag = document.getElementById('kOpTag');
+  const fleetTag = document.getElementById('kFleetTag');
+  const titleEl = document.getElementById('ringkasanFleetTitle');
+  if(opTag) opTag.textContent = shift.name;
+  if(fleetTag) fleetTag.textContent = shift.name;
+  if(titleEl) titleEl.textContent = `Ringkasan Fleet ${shift.name}`;
+}
+
+function editShift(){
+  const info = DB.getShiftInfo();
+  Modal.show('Edit Informasi Shift Berjalan', `
+    <div class="form-group"><label>Koordinator PIT</label><input id="ekNama" value="${info.koordinator.nama}"><input id="ekHp" value="${info.koordinator.noHp}" style="margin-top:6px;"></div>
+    <div class="form-group"><label>Section Head</label><input id="esNama" value="${info.sectionHead.nama}"><input id="esHp" value="${info.sectionHead.noHp}" style="margin-top:6px;"></div>
+    <div class="form-group"><label>Dept Head</label><input id="edNama" value="${info.deptHead.nama}"><input id="edHp" value="${info.deptHead.noHp}" style="margin-top:6px;"></div>
+  `, `<button class="btn btn-outline" onclick="Modal.close()">Batal</button>
+      <button class="btn btn-primary" onclick="saveShift()">Simpan Perubahan</button>`);
+}
+
+function editShiftField(field){
+  const info = DB.getShiftInfo();
+  const titles = {koordinator:'Koordinator PIT', sectionHead:'Section Head', deptHead:'Dept Head'};
+  Modal.show('Edit '+titles[field], `
+    <div class="form-group"><label>Nama</label><input id="efNama" value="${info[field].nama}"></div>
+    <div class="form-group"><label>No. HP</label><input id="efHp" value="${info[field].noHp}"></div>
+  `, `<button class="btn btn-outline" onclick="Modal.close()">Batal</button>
+      <button class="btn btn-primary" onclick="saveShiftField('${field}')">Simpan</button>`);
+}
+
+function saveShiftField(field){
+  const info = DB.getShiftInfo();
+  info[field].nama = document.getElementById('efNama').value;
+  info[field].noHp = document.getElementById('efHp').value;
+  DB.saveShiftInfo(info);
+  DB.addActivity(`Informasi ${field} diperbarui`);
+  Modal.close();
+  renderShiftInfo();
+  App.toast('Berhasil diperbarui');
+}
+
+function saveShift(){
+  const info = {
+    koordinator: {nama:document.getElementById('ekNama').value, noHp:document.getElementById('ekHp').value},
+    sectionHead: {nama:document.getElementById('esNama').value, noHp:document.getElementById('esHp').value},
+    deptHead: {nama:document.getElementById('edNama').value, noHp:document.getElementById('edHp').value}
+  };
+  DB.saveShiftInfo(info);
+  DB.addActivity('Informasi Shift Berjalan diperbarui');
+  Modal.close();
+  renderShiftInfo();
+  App.toast('Informasi shift berhasil diperbarui');
+}
+
+function showStruktur(){
+  const info = DB.getShiftInfo();
+  const data = DB.load();
+  Modal.show('Struktur Leader', `
+    <div style="text-align:center;padding:8px 0 16px;">
+      <div style="background:#dc2626;color:#fff;padding:14px;border-radius:10px;margin-bottom:8px;">
+        <strong>${info.deptHead.nama}</strong><div style="font-size:12px;">Dept Head • ${info.deptHead.noHp}</div>
+      </div>
+      <div style="background:#fef2f2;color:#dc2626;padding:12px;border-radius:10px;margin-bottom:8px;">
+        <strong>${info.sectionHead.nama}</strong><div style="font-size:12px;">Section Head • ${info.sectionHead.noHp}</div>
+      </div>
+      <div style="background:#fef2f2;color:#dc2626;padding:12px;border-radius:10px;margin-bottom:8px;">
+        <strong>${info.koordinator.nama}</strong><div style="font-size:12px;">Koordinator PIT • ${info.koordinator.noHp}</div>
+      </div>
+      <div style="font-size:13px;font-weight:600;margin:14px 0 8px;text-align:left;">Group Leader (${data.groupLeaders.filter(g=>g.pit).length} aktif)</div>
+      ${data.groupLeaders.filter(g=>g.pit).slice(0,8).map(g=>`
+        <div style="background:#f9fafb;padding:8px 12px;border-radius:8px;margin-bottom:4px;font-size:12px;text-align:left;">
+          <strong>${g.nama}</strong> • ${g.jabatan} • ${g.noHp}
+        </div>
+      `).join('')}
+    </div>
+  `);
+}
+
+loadDashboard();
+
+// Auto-update jam di shiftInfo tiap 30 detik
+setInterval(()=>{
+  const timeEl = document.getElementById('shiftLiveTime');
+  if(timeEl) timeEl.textContent = App.currentTime() + ' WIB';
+  // Cek apakah shift sudah berganti
+  const currentShiftName = App.getCurrentShift().name;
+  const titleEl = document.getElementById('ringkasanFleetTitle');
+  if(titleEl && !titleEl.textContent.includes(currentShiftName)){
+    // Shift berganti! Re-render
+    renderShiftInfo();
+    updateShiftTags();
+    renderNextShift();
+  }
+}, 30000);
+</script>
+</body>
+</html>

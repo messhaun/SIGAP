@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>User Management - AMM SIGAP</title>
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<div id="shell" class="app">
+  <main class="main">
+    <header id="topbar" data-title="User Management" data-sub="Kelola pengguna sistem & hak akses (khusus GL Manpower)"></header>
+
+    <!-- Permission Banner -->
+    <div id="permBanner" class="card" style="padding:14px 18px;margin-bottom:18px;display:none;background:#fef2f2;border-color:#fecaca;color:#7f1d1d;">
+      <strong>⚠ Akses Ditolak</strong> - Hanya Admin atau GL Manpower yang dapat mengelola user. Anda dapat melihat daftar tetapi tidak dapat membuat atau mengubah data.
+    </div>
+
+    <!-- KPI -->
+    <div class="kpi-row" style="margin-bottom:18px;">
+      <div class="kpi-card kpi-red"><div class="kpi-icon">👥</div><div><div class="kpi-num" id="kTotal">0</div><div class="kpi-lbl">Total User</div></div></div>
+      <div class="kpi-card kpi-green"><div class="kpi-icon">✓</div><div><div class="kpi-num" id="kAccess">0</div><div class="kpi-lbl">Full Access</div></div></div>
+      <div class="kpi-card kpi-blue"><div class="kpi-icon">👁️</div><div><div class="kpi-num" id="kView">0</div><div class="kpi-lbl">View Only</div></div></div>
+      <div class="kpi-card kpi-orange"><div class="kpi-icon">🔐</div><div><div class="kpi-num" id="kAdmin">0</div><div class="kpi-lbl">Admin</div></div></div>
+    </div>
+
+    <div id="userGrid">
+      <!-- User List Full Width -->
+      <div class="card" style="padding:18px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+          <h3 style="margin:0;">Daftar User</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input type="text" id="uSearch" placeholder="🔍 Cari nama/email..." oninput="render()" style="max-width:220px;">
+            <select id="uRole" onchange="render()">
+              <option value="">Semua Role</option>
+              <option>Admin</option>
+              <option>Group Leader</option>
+              <option>Supervisor</option>
+              <option>Operator</option>
+            </select>
+            <select id="uAkses" onchange="render()">
+              <option value="">Semua Akses</option>
+              <option>Access</option>
+              <option>View Only</option>
+            </select>
+            <button class="btn btn-primary" onclick="newUser()" id="btnNewUser">+ Buat User Baru</button>
+          </div>
+        </div>
+        <div style="background:#fff7ed;padding:10px 14px;border-radius:8px;border-left:3px solid #f59e0b;margin-bottom:14px;font-size:12px;color:#92400e;">
+          🔐 <strong>Manajemen Password:</strong> 👁️ Lihat password (auto-hide 10 detik) · 📋 Copy ke clipboard · <strong style="color:#dc2626;">🔑 Ubah</strong> Ubah password sesuai request user (bisa kirim langsung via WhatsApp).
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="data-table" id="uTable">
+            <thead><tr><th>User</th><th>Email</th><th>Role</th><th>Akses</th><th>No. HP</th><th>Password</th><th>Aksi</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script src="assets/db.js"></script>
+<script src="assets/logo.js"></script>
+<script src="assets/app.js"></script>
+<script>
+DB.init();
+App.init('user');
+
+const cu = DB.currentUser();
+// Admin OR GL Manpower bisa kelola user
+const isGLM = cu && (cu.jabatan === 'GL Manpower' || cu.role === 'Admin');
+
+if(!isGLM){
+  document.getElementById('permBanner').style.display='block';
+  const btn = document.getElementById('btnNewUser');
+  if(btn){ btn.disabled = true; btn.style.opacity = '0.5'; btn.style.cursor = 'not-allowed'; }
+}
+
+function render(){
+  const search = (document.getElementById('uSearch').value||'').toLowerCase();
+  const fRole = document.getElementById('uRole').value;
+  const fAkses = document.getElementById('uAkses').value;
+  
+  let users = DB.list('users');
+  if(search) users = users.filter(u=> u.nama.toLowerCase().includes(search) || u.email.toLowerCase().includes(search) || (u.username||'').toLowerCase().includes(search));
+  if(fRole) users = users.filter(u=> u.role===fRole);
+  if(fAkses) users = users.filter(u=> u.akses===fAkses);
+  
+  const all = DB.list('users');
+  document.getElementById('kTotal').textContent = all.length;
+  document.getElementById('kAccess').textContent = all.filter(u=> u.akses==='Access').length;
+  document.getElementById('kView').textContent = all.filter(u=> u.akses==='View Only').length;
+  document.getElementById('kAdmin').textContent = all.filter(u=> u.role==='Admin').length;
+  
+  const tbody = document.querySelector('#uTable tbody');
+  tbody.innerHTML = users.map(u=>{
+    const init = u.nama.split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase();
+    const roleColor = {'Admin':'badge-orange','Group Leader':'badge-red','Supervisor':'badge-blue','Operator':'badge-gray'}[u.role] || 'badge-gray';
+    const aksesColor = u.akses==='Access' ? 'badge-green' : 'badge-blue';
+    // Password viewing: only Admin or GL Manpower can see other people's password
+    // Regular user can always see their OWN password
+    const isOwnAccount = cu && cu.id === u.id;
+    const canViewPassword = isGLM || (cu && cu.role === 'Admin') || isOwnAccount;
+    const pwDisplay = canViewPassword ? `
+      <div style="display:flex;align-items:center;gap:6px;">
+        <span id="pw-${u.id}" style="font-family:monospace;background:#f3f4f6;padding:4px 8px;border-radius:4px;font-size:12px;letter-spacing:1px;color:#6b7280;">••••••••</span>
+        <button class="icon-btn-sm" title="Lihat password" onclick="togglePw(${u.id},'${(u.password||'').replace(/'/g,"\\'")}')">👁️</button>
+        <button class="icon-btn-sm" title="Copy password" onclick="copyPw('${(u.password||'').replace(/'/g,"\\'")}','${u.nama.replace(/'/g,"\\'")}')">📋</button>
+        ${(isGLM || (cu && cu.role==='Admin')) ? `<button class="icon-btn-sm" title="Ubah / Reset password" onclick="changePw(${u.id})" style="color:#dc2626;background:#fef2f2;border-color:#fecaca;">🔑 Ubah</button>` : ''}
+      </div>
+    ` : `<span style="color:#9ca3af;font-style:italic;font-size:11px;">🔒 Tidak ada akses</span>`;
+    return `
+      <tr>
+        <td>
+          <div style="display:flex;gap:10px;align-items:center;">
+            <div class="op-avatar">${init}</div>
+            <div>
+              <div style="font-weight:600;">${u.nama}</div>
+              <small style="color:#999;">@${u.username||'-'}</small>
+            </div>
+          </div>
+        </td>
+        <td>${u.email}</td>
+        <td><span class="badge ${roleColor}">${u.role}</span></td>
+        <td><span class="badge ${aksesColor}">${u.akses}</span></td>
+        <td>${u.noHp || '-'}</td>
+        <td>${pwDisplay}</td>
+        <td>
+          <button class="icon-btn" title="Edit" onclick="editUser(${u.id})" ${!isGLM?'disabled':''}>✏️</button>
+          <button class="icon-btn icon-danger" title="Hapus" onclick="delUser(${u.id})" ${!isGLM?'disabled':''}>🗑️</button>
+        </td>
+      </tr>
+    `;
+  }).join('') || `<tr><td colspan="7" style="text-align:center;color:#999;padding:30px;">Tidak ada user yang cocok dengan filter</td></tr>`;
+}
+
+// Toggle show/hide password in table
+function togglePw(id, password){
+  const el = document.getElementById('pw-'+id);
+  if(!el) return;
+  if(el.textContent === '••••••••' || el.textContent.startsWith('•')){
+    el.textContent = password || '(kosong)';
+    el.style.color = '#dc2626';
+    el.style.fontWeight = '600';
+    // Auto-hide after 10 seconds for security
+    setTimeout(()=>{
+      if(el && document.body.contains(el)){
+        el.textContent = '••••••••';
+        el.style.color = '#6b7280';
+        el.style.fontWeight = 'normal';
+      }
+    }, 10000);
+  } else {
+    el.textContent = '••••••••';
+    el.style.color = '#6b7280';
+    el.style.fontWeight = 'normal';
+  }
+}
+
+// Copy password to clipboard
+function copyPw(password, nama){
+  if(!password){ App.toast('Password kosong','error'); return; }
+  navigator.clipboard.writeText(password).then(()=>{
+    App.toast(`✅ Password "${nama}" berhasil di-copy ke clipboard`,'success');
+  }).catch(()=>{
+    // Fallback for older browsers
+    const ta = document.createElement('textarea');
+    ta.value = password;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); App.toast(`✅ Password "${nama}" di-copy`,'success'); }
+    catch(e){ App.toast('Gagal copy password','error'); }
+    document.body.removeChild(ta);
+  });
+}
+
+// Change/Reset password — Admin & GL Manpower can set ANY password user requests
+function changePw(id){
+  const u = DB.get('users', id);
+  if(!u) return;
+  const cu = DB.currentUser();
+  // Only Admin or GL Manpower can change others' password
+  if(!cu || (cu.role !== 'Admin' && cu.jabatan !== 'GL Manpower')){
+    return App.toast('Hanya Admin atau GL Manpower yang dapat mengubah password','error');
+  }
+  
+  const init = u.nama.split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase();
+  const suggestionDefault = (u.username || 'password') + '123';
+  const suggestionRandom = generateRandomPw();
+  const suggestionSecure = 'AMM' + Math.floor(Math.random()*9000+1000) + '#';
+  
+  Modal.show(`🔑 Ubah Password User`, `
+    <!-- User info card -->
+    <div style="display:flex;align-items:center;gap:12px;padding:12px;background:#fff5f5;border-radius:8px;border:1px solid #fee2e2;margin-bottom:14px;">
+      <div class="op-avatar" style="width:44px;height:44px;font-size:14px;">${init}</div>
+      <div style="flex:1;">
+        <div style="font-weight:700;font-size:14px;">${u.nama}</div>
+        <div style="font-size:12px;color:#6b7280;">@${u.username||'-'} · ${u.email}</div>
+      </div>
+      <span class="badge badge-${u.role==='Admin'?'orange':u.role==='Group Leader'?'red':u.role==='Supervisor'?'blue':'gray'}">${u.role}</span>
+    </div>
+
+    <!-- Current password info -->
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:#f9fafb;border-radius:8px;margin-bottom:14px;font-size:12px;">
+      <span style="color:#6b7280;">Password Saat Ini:</span>
+      <span style="display:flex;align-items:center;gap:6px;">
+        <span id="curPwView" style="font-family:monospace;background:white;padding:3px 8px;border-radius:4px;border:1px solid #e5e7eb;color:#9ca3af;">••••••••</span>
+        <button class="icon-btn-sm" onclick="document.getElementById('curPwView').textContent=this.dataset.pw;this.style.display='none';" data-pw="${(u.password||'').replace(/"/g,'&quot;')}" title="Lihat password lama">👁️</button>
+      </span>
+    </div>
+
+    <!-- New password input -->
+    <div class="form-group">
+      <label>Password Baru * <small style="color:#9ca3af;font-weight:400;">(minimal 6 karakter)</small></label>
+      <div style="position:relative;">
+        <input type="text" id="newPw" placeholder="Ketik password baru..." autofocus style="padding-right:40px;font-family:monospace;font-size:14px;">
+        <button onclick="document.getElementById('newPw').type=document.getElementById('newPw').type==='text'?'password':'text';this.textContent=document.getElementById('newPw').type==='text'?'👁️':'🙈';" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:16px;">👁️</button>
+      </div>
+      <div id="pwStrength" style="font-size:11px;margin-top:4px;color:#9ca3af;">💡 Pilih saran di bawah atau ketik password sesuai request user</div>
+    </div>
+
+    <!-- Suggestion buttons -->
+    <strong style="display:block;font-size:12px;color:#374151;margin:12px 0 6px;">⚡ Saran Password Cepat:</strong>
+    <div style="display:flex;flex-direction:column;gap:6px;">
+      <button onclick="document.getElementById('newPw').value='${suggestionDefault}';checkPwStrength();" style="display:flex;justify-content:space-between;align-items:center;padding:10px;border:1px solid #e5e7eb;border-radius:6px;background:white;cursor:pointer;font-size:12px;text-align:left;" onmouseover="this.style.background='#fff5f5';this.style.borderColor='#dc2626';" onmouseout="this.style.background='white';this.style.borderColor='#e5e7eb';">
+        <span><strong>📝 Default:</strong> <code style="background:#f3f4f6;padding:2px 6px;border-radius:3px;">${suggestionDefault}</code></span>
+        <span style="color:#dc2626;font-size:11px;">→ Pakai ini</span>
+      </button>
+      <button onclick="document.getElementById('newPw').value='${suggestionRandom}';checkPwStrength();" style="display:flex;justify-content:space-between;align-items:center;padding:10px;border:1px solid #e5e7eb;border-radius:6px;background:white;cursor:pointer;font-size:12px;text-align:left;" onmouseover="this.style.background='#fff5f5';this.style.borderColor='#dc2626';" onmouseout="this.style.background='white';this.style.borderColor='#e5e7eb';">
+        <span><strong>🎲 Random Mudah:</strong> <code style="background:#f3f4f6;padding:2px 6px;border-radius:3px;">${suggestionRandom}</code></span>
+        <span style="color:#dc2626;font-size:11px;">→ Pakai ini</span>
+      </button>
+      <button onclick="document.getElementById('newPw').value='${suggestionSecure}';checkPwStrength();" style="display:flex;justify-content:space-between;align-items:center;padding:10px;border:1px solid #e5e7eb;border-radius:6px;background:white;cursor:pointer;font-size:12px;text-align:left;" onmouseover="this.style.background='#fff5f5';this.style.borderColor='#dc2626';" onmouseout="this.style.background='white';this.style.borderColor='#e5e7eb';">
+        <span><strong>🔒 Aman:</strong> <code style="background:#f3f4f6;padding:2px 6px;border-radius:3px;">${suggestionSecure}</code></span>
+        <span style="color:#dc2626;font-size:11px;">→ Pakai ini</span>
+      </button>
+    </div>
+
+    <!-- Optional: Notify user -->
+    <div style="margin-top:14px;padding:12px;background:#eff6ff;border-radius:8px;border:1px solid #bfdbfe;">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:#1e40af;">
+        <input type="checkbox" id="notifyUser" checked style="width:auto;">
+        <span>Tampilkan password baru di notifikasi (untuk di-screenshot/copy ke user)</span>
+      </label>
+    </div>
+
+    <div style="margin-top:14px;padding:10px;background:#fef2f2;border-radius:8px;border-left:3px solid #dc2626;font-size:12px;color:#7f1d1d;">
+      ⚠️ <strong>Penting:</strong> Pastikan untuk segera memberitahukan password baru ke user yang bersangkutan via WhatsApp/Email/Telpon. User dapat mengubah password sendiri setelah login di menu <strong>Pengaturan → Profil → Ubah Password</strong>.
+    </div>
+  `, `
+    <button class="btn btn-outline" onclick="Modal.close()">Batal</button>
+    <button class="btn btn-primary" onclick="confirmChangePw(${id})">💾 Simpan Password Baru</button>
+  `);
+  
+  // Add event listener for live password strength check
+  setTimeout(()=>{
+    const input = document.getElementById('newPw');
+    if(input) input.addEventListener('input', checkPwStrength);
+  }, 100);
+}
+
+function generateRandomPw(){
+  const words = ['amm','sigap','tambang','kerja','semangat','sukses','jaya','prima'];
+  const word = words[Math.floor(Math.random()*words.length)];
+  const num = Math.floor(Math.random()*9000+1000);
+  return word + num;
+}
+
+function checkPwStrength(){
+  const pw = document.getElementById('newPw').value;
+  const el = document.getElementById('pwStrength');
+  if(!el) return;
+  if(pw.length === 0){
+    el.innerHTML = '💡 Pilih saran di atas atau ketik password sesuai request user';
+    el.style.color = '#9ca3af';
+    return;
+  }
+  if(pw.length < 6){
+    el.innerHTML = `❌ Terlalu pendek (${pw.length}/6 karakter minimum)`;
+    el.style.color = '#dc2626';
+    return;
+  }
+  let score = 0;
+  if(pw.length >= 8) score++;
+  if(/[A-Z]/.test(pw)) score++;
+  if(/[0-9]/.test(pw)) score++;
+  if(/[^A-Za-z0-9]/.test(pw)) score++;
+  const labels = ['Lemah','Cukup','Baik','Kuat','Sangat Kuat'];
+  const colors = ['#dc2626','#f59e0b','#3b82f6','#16a34a','#15803d'];
+  el.innerHTML = `${score>=3?'✅':'⚠️'} Kekuatan: <strong style="color:${colors[score]};">${labels[score]}</strong> · ${pw.length} karakter`;
+  el.style.color = colors[score];
+}
+
+function confirmChangePw(id){
+  const newPw = document.getElementById('newPw').value.trim();
+  if(!newPw) return App.toast('Password tidak boleh kosong','error');
+  if(newPw.length < 6) return App.toast('Password minimal 6 karakter','error');
+  
+  const u = DB.get('users', id);
+  const oldPw = u.password;
+  
+  // Cek apakah password sama dengan yang lama
+  if(newPw === oldPw){
+    if(!confirm('Password baru sama dengan password lama. Lanjutkan?')) return;
+  }
+  
+  const notify = document.getElementById('notifyUser')?.checked;
+  
+  DB.update('users', id, {password: newPw});
+  DB.addActivity(`Password ${u.nama} diubah oleh ${DB.currentUser()?.nama||'Admin'}`);
+  Modal.close();
+  
+  // Show big notification with copy button if "notify user" checked
+  if(notify){
+    Modal.show('✅ Password Berhasil Diubah', `
+      <div style="text-align:center;padding:10px;">
+        <div style="font-size:48px;margin-bottom:10px;">🎉</div>
+        <h3 style="margin:0 0 8px;color:#16a34a;">Password ${u.nama} Berhasil Diubah</h3>
+        <p style="color:#6b7280;font-size:13px;margin-bottom:18px;">Beritahukan password baru berikut ke user:</p>
+        
+        <div style="background:#fff5f5;border:2px solid #dc2626;border-radius:12px;padding:18px;margin-bottom:14px;">
+          <div style="font-size:11px;color:#6b7280;margin-bottom:6px;">Username</div>
+          <div style="font-family:monospace;font-size:18px;font-weight:700;color:#1f2937;margin-bottom:14px;">${u.username||'-'}</div>
+          <div style="font-size:11px;color:#6b7280;margin-bottom:6px;">Password Baru</div>
+          <div style="font-family:monospace;font-size:22px;font-weight:700;color:#dc2626;letter-spacing:2px;">${newPw}</div>
+        </div>
+        
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-outline" style="flex:1;" onclick="copyText('Username: ${u.username}\\nPassword: ${newPw.replace(/'/g,"\\'")}')">📋 Copy Login Info</button>
+          <button class="btn btn-outline" style="flex:1;" onclick="shareWA('${u.nama.replace(/'/g,"\\'")}','${u.username}','${newPw.replace(/'/g,"\\'")}')">💬 Kirim via WhatsApp</button>
+        </div>
+        
+        <div style="margin-top:14px;padding:10px;background:#eff6ff;border-radius:8px;font-size:11px;color:#1e40af;">
+          💡 Tips: Setelah login, minta user untuk ubah password sendiri di menu <strong>Pengaturan → Profil</strong>
+        </div>
+      </div>
+    `, `<button class="btn btn-primary" onclick="Modal.close()">Selesai</button>`);
+  } else {
+    App.toast(`✅ Password ${u.nama} berhasil diubah`,'success');
+  }
+  render();
+}
+
+function copyText(text){
+  navigator.clipboard.writeText(text).then(()=>{
+    App.toast('✅ Login info berhasil di-copy ke clipboard','success');
+  }).catch(()=>{
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); App.toast('✅ Di-copy ke clipboard','success'); }
+    catch(e){ App.toast('Gagal copy','error'); }
+    document.body.removeChild(ta);
+  });
+}
+
+function shareWA(nama, username, password){
+  const msg = `Halo ${nama},\n\nPassword AMM SIGAP Anda telah diperbarui:\n\nUsername: ${username}\nPassword: ${password}\n\nSilakan login dan segera ubah password Anda di menu Pengaturan → Profil.\n\nTerima kasih.`;
+  const url = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  window.open(url, '_blank');
+  App.toast('📱 WhatsApp dibuka di tab baru','success');
+}
+
+function setAkses(val){
+  // Jalankan saat ada di slide modal
+  const acc = document.getElementById('aksAcc');
+  const view = document.getElementById('aksView');
+  if(acc) acc.checked = val==='Access';
+  if(view) view.checked = val==='View Only';
+  // Update visual border
+  document.querySelectorAll('.akses-card').forEach(c=>{
+    c.style.borderColor = c.querySelector('input').checked ? '#dc2626' : '#e5e7eb';
+    c.style.background = c.querySelector('input').checked ? '#fff5f5' : 'white';
+  });
+}
+
+function newUser(){
+  if(!isGLM) return App.toast('Hanya Admin atau GL Manpower yang dapat membuat user','error');
+  openUserFormSlide(null);
+}
+
+function editUser(id){
+  if(!isGLM) return App.toast('Hanya Admin atau GL Manpower yang dapat edit','error');
+  const u = DB.get('users', id);
+  if(!u) return;
+  openUserFormSlide(u);
+}
+
+function resetForm(){ closeUserFormSlide(); }
+
+function openUserFormSlide(u){
+  let overlay = document.getElementById('userSlideOverlay');
+  if(!overlay){
+    overlay = document.createElement('div');
+    overlay.id = 'userSlideOverlay';
+    overlay.className = 'slide-overlay';
+    overlay.innerHTML = `<div class="slide-backdrop" onclick="closeUserFormSlide()"></div><div class="slide-panel" id="userSlidePanel"></div>`;
+    document.body.appendChild(overlay);
+  }
+  
+  const isEdit = u !== null;
+  const headerColor = isEdit ? '#dc2626' : '#16a34a';
+  const headerBg = isEdit ? '#fff5f5' : '#f0fdf4';
+  const initials = isEdit ? u.nama.split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase() : '+';
+  const roleColor = isEdit ? ({'Admin':'#f97316','Group Leader':'#dc2626','Supervisor':'#2563eb','Operator':'#6b7280'}[u.role] || '#6b7280') : '#16a34a';
+  
+  document.getElementById('userSlidePanel').innerHTML = `
+    <div class="slide-header" style="background:${headerBg};border-bottom:3px solid ${headerColor};">
+      <div style="display:flex;align-items:center;gap:12px;">
+        ${isEdit ? `
+          <div class="op-avatar" style="width:44px;height:44px;font-size:14px;background:${roleColor};">${initials}</div>
+          <div>
+            <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.5px;font-weight:600;">✏️ Mode Edit</div>
+            <div style="font-weight:700;font-size:16px;color:#1f2937;">${u.nama}</div>
+            <div style="font-size:11px;color:#9ca3af;">@${u.username||'-'} · ${u.role}</div>
+          </div>
+        ` : `
+          <div style="width:44px;height:44px;background:${headerColor};color:white;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;">+</div>
+          <div>
+            <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.5px;font-weight:600;">✨ Mode Baru</div>
+            <div style="font-weight:700;font-size:16px;color:#1f2937;">Buat User Baru</div>
+          </div>
+        `}
+      </div>
+      <button onclick="closeUserFormSlide()" style="background:white;border:1px solid #e5e7eb;width:32px;height:32px;border-radius:50%;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center;color:#6b7280;" title="Tutup (Esc)">✕</button>
+    </div>
+    
+    <div class="slide-body">
+      <input type="hidden" id="fId" value="${isEdit?u.id:''}">
+      
+      <div class="form-group">
+        <label>Nama Lengkap <span class="req">*</span></label>
+        <input type="text" id="fNama" placeholder="Masukkan nama lengkap" value="${isEdit?u.nama.replace(/"/g,'&quot;'):''}" autofocus>
+      </div>
+      
+      <div class="form-group">
+        <label>Username <span class="req">*</span></label>
+        <input type="text" id="fUsername" placeholder="username (untuk login)" value="${isEdit?(u.username||''):''}">
+        <small style="color:#6b7280;display:block;margin-top:4px;">Username digunakan untuk login. Harus unik & tanpa spasi.</small>
+      </div>
+      
+      <div class="form-group">
+        <label>Email <span class="req">*</span></label>
+        <input type="email" id="fEmail" placeholder="user@amm.co.id" value="${isEdit?u.email:''}">
+      </div>
+      
+      <div class="form-group">
+        <label>Password <span class="req">*</span></label>
+        <div style="display:flex;gap:6px;">
+          <input type="text" id="fPassword" placeholder="Minimal 6 karakter" value="${isEdit?(u.password||''):''}" style="flex:1;">
+          <button type="button" class="btn btn-outline" onclick="generatePwBtn()" style="white-space:nowrap;font-size:11px;padding:6px 10px;" title="Generate password acak">🎲 Acak</button>
+        </div>
+        <small style="color:#6b7280;display:block;margin-top:4px;">Minimal 6 karakter. Gunakan tombol "🎲 Acak" untuk generate otomatis.</small>
+      </div>
+      
+      <div class="form-group">
+        <label>No. HP</label>
+        <input type="text" id="fNoHp" placeholder="+62 812-3456-7890" value="${isEdit?(u.noHp||''):''}">
+      </div>
+      
+      <div class="form-group">
+        <label>Role <span class="req">*</span></label>
+        <select id="fRole">
+          <option ${isEdit&&u.role==='Admin'?'selected':''}>Admin</option>
+          <option ${isEdit&&u.role==='Group Leader'?'selected':''}>Group Leader</option>
+          <option ${isEdit&&u.role==='Supervisor'?'selected':''}>Supervisor</option>
+          <option ${isEdit&&u.role==='Operator'?'selected':''}>Operator</option>
+        </select>
+      </div>
+      
+      <div class="form-group">
+        <label>Departemen / Jabatan</label>
+        <input type="text" id="fDept" placeholder="Mis: Dept. Produksi, GL Manpower, dll" value="${isEdit?(u.dept||u.jabatan||''):''}">
+      </div>
+      
+      <label style="font-size:13px;font-weight:600;color:#374151;display:block;margin:14px 0 8px;">Hak Akses <span class="req">*</span></label>
+      <div class="akses-cards">
+        <label class="akses-card" onclick="setAkses('Access')" style="border:2px solid ${(!isEdit||u.akses==='Access')?'#dc2626':'#e5e7eb'};background:${(!isEdit||u.akses==='Access')?'#fff5f5':'white'};">
+          <input type="radio" name="akses" value="Access" id="aksAcc" ${(!isEdit||u.akses==='Access')?'checked':''}>
+          <div class="akses-icon" style="background:#dcfce7;color:#16a34a;">✓</div>
+          <div>
+            <strong>Access (Full)</strong>
+            <small>Dapat melihat, membuat, mengubah, dan menghapus data sesuai rolenya.</small>
+          </div>
+        </label>
+        <label class="akses-card" onclick="setAkses('View Only')" style="border:2px solid ${(isEdit&&u.akses==='View Only')?'#dc2626':'#e5e7eb'};background:${(isEdit&&u.akses==='View Only')?'#fff5f5':'white'};">
+          <input type="radio" name="akses" value="View Only" id="aksView" ${(isEdit&&u.akses==='View Only')?'checked':''}>
+          <div class="akses-icon" style="background:#dbeafe;color:#2563eb;">👁️</div>
+          <div>
+            <strong>View Only</strong>
+            <small>Hanya dapat melihat data, tidak dapat mengubah atau menghapus.</small>
+          </div>
+        </label>
+      </div>
+      
+      ${isEdit ? `
+        <div style="background:#fef3c7;padding:10px 12px;border-radius:8px;border-left:3px solid #f59e0b;font-size:12px;color:#92400e;margin-top:14px;">
+          ⚠️ <strong>Perhatian:</strong> Anda sedang mengedit user <strong>${u.nama}</strong>. Pastikan tidak salah orang sebelum menyimpan. Mengubah password akan mempengaruhi login user ini.
+        </div>
+      ` : `
+        <div style="background:#eff6ff;padding:10px 12px;border-radius:8px;border-left:3px solid #2563eb;font-size:12px;color:#1e40af;margin-top:14px;">
+          💡 <strong>Tips:</strong> Setelah user dibuat, Anda bisa kirim password ke user via WhatsApp lewat tombol "🔑 Ubah" di tabel.
+        </div>
+      `}
+    </div>
+    
+    <div class="slide-footer">
+      <button class="btn btn-outline" onclick="closeUserFormSlide()">Batal</button>
+      <button class="btn btn-primary" onclick="saveUser()" style="background:${headerColor};border-color:${headerColor};">
+        ${isEdit ? '💾 Simpan Perubahan' : '✅ Buat User'}
+      </button>
+    </div>
+  `;
+  
+  setTimeout(()=> overlay.classList.add('show'), 10);
+  document.addEventListener('keydown', escCloseUserSlide);
+}
+
+function closeUserFormSlide(){
+  const overlay = document.getElementById('userSlideOverlay');
+  if(overlay){
+    overlay.classList.remove('show');
+    setTimeout(()=> { 
+      if(overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); 
+    }, 300);
+  }
+  document.removeEventListener('keydown', escCloseUserSlide);
+}
+
+function escCloseUserSlide(e){
+  if(e.key === 'Escape') closeUserFormSlide();
+}
+
+// Generate password acak helper untuk button di form
+function generatePwBtn(){
+  const pwInput = document.getElementById('fPassword');
+  if(!pwInput) return;
+  const newPw = generateRandomPw();
+  pwInput.value = newPw;
+  pwInput.style.background = '#fef3c7';
+  setTimeout(()=>{ pwInput.style.background = ''; }, 1000);
+  App.toast(`Password acak digenerate: ${newPw}`,'success');
+}
+
+function saveUser(){
+  if(!isGLM) return App.toast('Hanya Admin atau GL Manpower yang dapat membuat/mengubah user','error');
+  
+  const id = document.getElementById('fId').value;
+  const nama = document.getElementById('fNama').value.trim();
+  const username = document.getElementById('fUsername').value.trim();
+  const email = document.getElementById('fEmail').value.trim();
+  const password = document.getElementById('fPassword').value.trim();
+  const noHp = document.getElementById('fNoHp').value.trim();
+  const role = document.getElementById('fRole').value;
+  const dept = document.getElementById('fDept').value.trim();
+  const aksesRadio = document.querySelector('input[name="akses"]:checked');
+  const akses = aksesRadio ? aksesRadio.value : 'Access';
+  
+  if(!nama || !username || !email || !password){
+    return App.toast('Lengkapi field wajib (*)','error');
+  }
+  if(password.length < 6){
+    return App.toast('Password minimal 6 karakter','error');
+  }
+  
+  // Cek duplikat username (kecuali untuk edit pada user yang sama)
+  const dupUsername = DB.list('users').find(x=> x.username && x.username.toLowerCase() === username.toLowerCase() && String(x.id) !== String(id));
+  if(dupUsername){
+    return App.toast(`Username "${username}" sudah dipakai oleh ${dupUsername.nama}. Gunakan username lain.`,'error');
+  }
+  // Cek duplikat email
+  const dupEmail = DB.list('users').find(x=> x.email && x.email.toLowerCase() === email.toLowerCase() && String(x.id) !== String(id));
+  if(dupEmail){
+    return App.toast(`Email "${email}" sudah dipakai oleh ${dupEmail.nama}. Gunakan email lain.`,'error');
+  }
+  
+  const avatar = nama.split(' ').map(x=>x[0]).slice(0,1).join('').toUpperCase();
+  const data = {nama, username, email, password, noHp, role, dept, akses, avatar, jabatan: dept || role};
+  
+  if(id){
+    DB.update('users', +id, data);
+    DB.addActivity('User di-update', nama);
+    App.toast(`✅ Data ${nama} berhasil diperbarui`,'success');
+  } else {
+    DB.add('users', data);
+    DB.addActivity('User baru dibuat', nama + ' (' + role + ')');
+    App.toast(`✅ User ${nama} berhasil dibuat`,'success');
+  }
+  closeUserFormSlide();
+  render();
+}
+
+function delUser(id){
+  if(!isGLM) return App.toast('Hanya Admin atau GL Manpower yang dapat hapus user','error');
+  if(id===1) return App.toast('User Admin utama tidak dapat dihapus','error');
+  if(cu && id===cu.id) return App.toast('Tidak dapat menghapus akun yang sedang login','error');
+  
+  const u = DB.get('users', id);
+  if(!u) return;
+  if(window.confirm(`⚠️ Yakin hapus user "${u.nama}" (@${u.username||'-'})?\n\nUser akan kehilangan akses ke aplikasi.\nTindakan ini tidak dapat dibatalkan.`)){
+    DB.remove('users', id);
+    DB.addActivity('User dihapus', u.nama);
+    App.toast(`User ${u.nama} dihapus`,'success');
+    render();
+  }
+}
+
+render();
+</script>
+</body>
+</html>

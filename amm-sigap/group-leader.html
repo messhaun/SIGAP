@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Group Leader - AMM SIGAP</title>
+<link rel="stylesheet" href="assets/styles.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+<div id="shell" class="app">
+  <main class="main">
+    <header id="topbar" class="topbar" data-title="Group Leader" data-sub="Kelola penempatan Group Leader per PIT"></header>
+    <div class="content">
+      <div class="tabs">
+        <div class="tab active">Manajemen Group Leader</div>
+        <div class="tab" onclick="App.toast('Riwayat akan segera tersedia')">Riwayat Perubahan</div>
+        <div style="margin-left:auto;display:flex;gap:8px;">
+          <button class="btn btn-outline" onclick="resetGL()">↻ Reset</button>
+          <button class="btn btn-primary" onclick="saveGL()">Simpan Perubahan</button>
+        </div>
+      </div>
+
+      <!-- PIT selector -->
+      <div class="card mb-16">
+        <h3>Pilih PIT / Disposal untuk Menambahkan Group Leader</h3>
+        <div class="pit-selector mt-12" id="pitSelector"></div>
+        <div style="font-size:11px;color:#6b7280;">ℹ️ PIT atau Disposal dapat ditambahkan sewaktu-waktu apabila ada lokasi baru.</div>
+      </div>
+
+      <div class="layout-side">
+        <!-- Daftar GL -->
+        <div class="card">
+          <div class="flex-between mb-16">
+            <h3>Daftar Group Leader</h3>
+          </div>
+          <div class="search-bar">
+            <input id="searchGL" placeholder="🔍 Cari nama atau NRP..." oninput="renderGLTable()">
+            <select id="filterJab" onchange="renderGLTable()">
+              <option value="">Semua Jabatan</option>
+            </select>
+            <button class="btn btn-outline" onclick="downloadTemplateGL()" title="Download template Excel">📥 Template</button>
+            <button class="btn btn-outline" style="border-color:#16a34a;color:#16a34a;" onclick="openImportGL()" title="Import dari Excel">📤 Import Excel</button>
+            <button class="btn btn-primary" onclick="newGL()">+ Tambah Group Leader</button>
+          </div>
+          <div style="overflow-x:auto;max-height:500px;">
+            <table>
+              <thead><tr><th>No</th><th>NRP</th><th>Nama</th><th>Jabatan</th><th>No. HP</th><th>Aksi</th></tr></thead>
+              <tbody id="glTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Kanban -->
+        <div>
+          <div class="card mb-16">
+            <div class="flex-between">
+              <h3>Penempatan Group Leader per PIT dan Disposal</h3>
+              <button class="btn btn-outline" onclick="openAddFleetModal()" style="background:#fef2f2;color:#dc2626;border-color:#fecaca;font-weight:600;">+ Tambah Fleet</button>
+            </div>
+            <div class="text-gray f-12 mt-12">Drag & drop atau pilih Group Leader untuk menempatkan pada PIT atau Disposal yang sesuai. <strong style="color:#dc2626;">← Geser horizontal →</strong> untuk lihat semua PIT/Disposal.</div>
+            <div class="gl-grid mt-16" id="glBoard"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom unplaced -->
+      <div class="unplaced-zone mt-16">
+        <div class="head"><strong>Group Leader Belum Ditempatkan</strong> <span class="hint">Drag & drop ke PIT atau Disposal di atas untuk menempatkan</span></div>
+        <div class="unplaced-grid" id="glUnplaced"></div>
+      </div>
+
+      <div style="text-align:center;margin-top:14px;font-size:12px;color:#6b7280;">
+        ℹ️ Perubahan penempatan Group Leader akan otomatis tersimpan setelah klik "Simpan Perubahan".
+      </div>
+    </div>
+  </main>
+</div>
+<script src="assets/db.js"></script>
+<script src="assets/logo.js"></script>
+<script src="assets/app.js"></script>
+<script>
+App.init('gl');
+
+let activePit = 'PIT 3';
+
+function loadPits(){
+  const lok = DB.list('lokasi');
+  const gl = DB.list('groupLeaders');
+  let html = '';
+  ['PIT 3','PIT 4','PIT 5','EMIRATES','DISPOSAL RL50'].forEach(p=>{
+    const cnt = gl.filter(g=>g.pit===p).length;
+    html += `<div class="pit-card ${activePit===p?'active':''}" onclick="setPit('${p}')">
+      <span class="icon">📍</span>
+      <div><strong>${p}</strong><div class="num" style="font-size:11px;color:#6b7280;">${cnt} Group Leader</div></div>
+    </div>`;
+  });
+  html += `<div class="pit-card" style="border-style:dashed;cursor:pointer;" onclick="addPit()"><span>+</span> Tambah PIT</div>`;
+  document.getElementById('pitSelector').innerHTML = html;
+}
+
+function setPit(p){ activePit=p; loadPits(); renderBoard(); }
+
+function addPit(){
+  Modal.show('Tambah PIT','<div class="form-group"><label>Nama PIT</label><input id="newPit" placeholder="Contoh: PIT 6"></div>',
+    `<button class="btn btn-outline" onclick="Modal.close()">Batal</button>
+     <button class="btn btn-primary" onclick="confirmAddPit()">Tambah</button>`);
+}
+function confirmAddPit(){
+  const n = document.getElementById('newPit').value.trim();
+  if(!n) return App.toast('Nama wajib','error');
+  DB.add('lokasi', {nama:n, jumlahUnit:0, status:'Aktif'});
+  Modal.close(); loadPits(); App.toast('PIT ditambahkan');
+}
+
+function renderBoard(){
+  const gl = DB.list('groupLeaders');
+  const pits = ['PIT 3','PIT 4','PIT 5','EMIRATES','DISPOSAL RL50'];
+  const colors = {'PIT 3':'#dc2626','PIT 4':'#2563eb','PIT 5':'#16a34a','EMIRATES':'#9333ea','DISPOSAL RL50':'#f59e0b'};
+
+  document.getElementById('glBoard').innerHTML = pits.map(p=>{
+    const list = gl.filter(g=>g.pit===p);
+    // Kapten = GL with isKapten=true, fallback to first GL in list
+    let kapten = list.find(g=> g.isKapten === true);
+    if(!kapten && list.length > 0) kapten = list[0];
+    // Others = GL not the kapten
+    const others = list.filter(g=> !kapten || g.id !== kapten.id).slice(0, 4);
+    const slots = ['GL 2','GL 3','GL 4','GL 5'];
+    return `
+      <div class="gl-col" data-pit="${p}" ondragover="event.preventDefault();this.style.background='#fef2f2';" ondragleave="this.style.background='';" ondrop="dropGL(event,'${p}')">
+        <div style="display:flex;align-items:center;gap:6px;font-weight:700;color:${colors[p]};font-size:13px;">📍 ${p} <span class="tag tag-green" style="margin-left:auto;">Aktif</span></div>
+        <div class="gl-sub">${list.length} Group Leader</div>
+        <div class="gl-tab" style="color:${colors[p]};display:flex;justify-content:space-between;align-items:center;">
+          <span>Kapten Fleet</span>
+          ${list.length > 1 ? `<button onclick="changeKapten('${p}')" style="background:transparent;border:1px solid ${colors[p]};color:${colors[p]};padding:2px 8px;border-radius:4px;font-size:10px;cursor:pointer;font-weight:600;" title="Ganti kapten">⇄ Ganti</button>` : ''}
+        </div>
+        ${kapten?`
+          <div class="gl-card" style="border:2px solid ${colors[p]};background:#fff5f5;">
+            <div class="av" style="background:${colors[p]};">${kapten.nama.charAt(0)}</div>
+            <div class="info">
+              <div class="nm">${kapten.nama}</div><div class="nrp">${kapten.nrp}</div>
+            </div>
+            <span class="star" title="Kapten saat ini">⭐</span>
+            <span style="cursor:pointer;color:#9ca3af;margin-left:4px;" onclick="unassignGL(${kapten.id})" title="Pindahkan dari PIT">✕</span>
+          </div>
+        `:'<div class="empty-slot">Drop di sini atau pilih dari daftar</div>'}
+        ${slots.map((s,i)=>{
+          const o = others[i];
+          return `<div class="gl-tab" style="color:${colors[p]};display:flex;justify-content:space-between;align-items:center;"><span>${s}</span>${o?`<button onclick="promoteToKapten(${o.id},'${p}')" style="background:transparent;border:1px solid #f59e0b;color:#f59e0b;padding:2px 6px;border-radius:4px;font-size:10px;cursor:pointer;font-weight:600;" title="Jadikan kapten">⭐ Jadikan Kapten</button>`:''}</div>` +
+            (o?`<div class="gl-card"><div class="av" style="background:#9ca3af;">${o.nama.charAt(0)}</div><div class="info"><div class="nm">${o.nama}</div><div class="nrp">${o.nrp}</div></div><span style="cursor:pointer;color:#9ca3af;" onclick="unassignGL(${o.id})" title="Pindahkan">✕</span></div>`
+              :'<div class="empty-slot">Drop di sini atau<br>pilih dari daftar</div>');
+        }).join('')}
+      </div>
+    `;
+  }).join('');
+
+  // Unplaced
+  const unplaced = gl.filter(g=>!g.pit);
+  document.getElementById('glUnplaced').innerHTML = unplaced.map(g=>`
+    <div class="unplaced-item" draggable="true" ondragstart="dragGL(event,${g.id})">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <div class="av" style="width:28px;height:28px;border-radius:50%;background:#9ca3af;color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;">${g.nama.charAt(0)}</div>
+        <div><div class="id">${g.nama}</div><div style="font-size:10px;color:#6b7280;">${g.nrp}</div></div>
+      </div>
+      <span class="grip">⋮⋮</span>
+    </div>
+  `).join('') || '<div class="empty">Semua Group Leader sudah ditempatkan</div>';
+}
+
+// Promote a GL to Kapten (and demote previous kapten to regular GL)
+function promoteToKapten(glId, pit){
+  const allGL = DB.list('groupLeaders');
+  // Demote all current kaptens in this PIT
+  allGL.filter(g=> g.pit === pit).forEach(g=>{
+    if(g.isKapten) DB.update('groupLeaders', g.id, {isKapten: false});
+  });
+  // Promote selected
+  DB.update('groupLeaders', glId, {isKapten: true});
+  const promoted = DB.get('groupLeaders', glId);
+  DB.addActivity(`${promoted.nama} dijadikan Kapten Fleet ${pit}`);
+  App.toast(`${promoted.nama} sekarang menjadi Kapten Fleet ${pit}`,'success');
+  renderBoard();
+}
+
+// Open modal to choose new kapten from existing GLs in this PIT
+function changeKapten(pit){
+  const list = DB.list('groupLeaders').filter(g=> g.pit === pit);
+  const currentKapten = list.find(g=> g.isKapten) || list[0];
+  
+  Modal.show(`⭐ Ganti Kapten Fleet - ${pit}`, `
+    <p style="margin-top:0;color:#6b7280;font-size:13px;">Pilih Group Leader yang akan menjadi Kapten Fleet ${pit}. Kapten lama akan otomatis menjadi GL biasa.</p>
+    <div style="background:#fff5f5;padding:10px;border-radius:8px;border:1px solid #fee2e2;margin-bottom:14px;font-size:12px;">
+      <strong style="color:#dc2626;">Kapten saat ini:</strong> ${currentKapten ? currentKapten.nama + ' ('+currentKapten.nrp+')' : '-'}
+    </div>
+    <strong style="display:block;margin-bottom:8px;">Pilih kapten baru:</strong>
+    <div style="display:flex;flex-direction:column;gap:6px;max-height:300px;overflow-y:auto;">
+      ${list.map(g=>{
+        const isCurrent = currentKapten && g.id === currentKapten.id;
+        return `
+          <div onclick="${isCurrent ? '' : `selectNewKapten(${g.id},'${pit}')`}" style="display:flex;align-items:center;gap:10px;padding:10px;border:2px solid ${isCurrent?'#dc2626':'#e5e7eb'};border-radius:8px;cursor:${isCurrent?'default':'pointer'};background:${isCurrent?'#fff5f5':'white'};opacity:${isCurrent?'0.6':'1'};" ${isCurrent?'':`onmouseover="this.style.borderColor='#dc2626';this.style.background='#fff5f5';" onmouseout="this.style.borderColor='#e5e7eb';this.style.background='white';"`}>
+            <div style="width:36px;height:36px;border-radius:50%;background:${isCurrent?'#dc2626':'#9ca3af'};color:white;display:flex;align-items:center;justify-content:center;font-weight:700;">${g.nama.charAt(0)}</div>
+            <div style="flex:1;">
+              <div style="font-weight:600;">${g.nama}</div>
+              <div style="font-size:11px;color:#6b7280;">NRP: ${g.nrp} · ${g.jabatan}</div>
+            </div>
+            ${isCurrent?'<span style="color:#dc2626;font-weight:600;">⭐ Kapten Saat Ini</span>':'<span style="color:#9ca3af;">→</span>'}
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `, `<button class="btn btn-outline" onclick="Modal.close()">Batal</button>`);
+}
+
+function selectNewKapten(glId, pit){
+  promoteToKapten(glId, pit);
+  Modal.close();
+}
+
+let dragId = null;
+function dragGL(e, id){ dragId = id; }
+function dropGL(e, pit){
+  e.preventDefault();
+  e.target.closest('.gl-col').style.background='';
+  if(!dragId) return;
+  DB.update('groupLeaders', dragId, {pit: pit});
+  DB.addActivity(`Group Leader dipindahkan ke ${pit}`);
+  dragId = null;
+  renderBoard(); loadPits();
+  App.toast('Penempatan diperbarui');
+}
+
+function unassignGL(id){
+  DB.update('groupLeaders', id, {pit:''});
+  renderBoard(); loadPits();
+  App.toast('Group Leader dipindahkan ke "Belum Ditempatkan"');
+}
+
+function renderGLTable(){
+  const all = DB.list('groupLeaders');
+  const q = document.getElementById('searchGL').value.toLowerCase();
+  const f = all.filter(g=>!q || g.nama.toLowerCase().includes(q) || g.nrp.toLowerCase().includes(q));
+  document.getElementById('glTbody').innerHTML = f.slice(0,15).map((g,i)=>`
+    <tr>
+      <td>${i+1}</td>
+      <td>${g.nrp}</td>
+      <td>${g.nama}</td>
+      <td>${g.jabatan}</td>
+      <td>${g.noHp}</td>
+      <td>
+        <button class="btn-icon edit" onclick="editGL(${g.id})">✏️</button>
+        <button class="btn-icon delete" onclick="delGL(${g.id})">🗑️</button>
+      </td>
+    </tr>
+  `).join('') || '<tr><td colspan="6" class="empty">Tidak ada data</td></tr>';
+}
+
+function newGL(){
+  Modal.show('Tambah Group Leader',`
+    <div class="form-group"><label>NRP <span class="req">*</span></label><input id="glNrp"></div>
+    <div class="form-group"><label>Nama <span class="req">*</span></label><input id="glNama"></div>
+    <div class="form-group"><label>Jabatan</label><input id="glJab" placeholder="Contoh: GL - PIT 3"></div>
+    <div class="form-group"><label>No. HP</label><input id="glHp"></div>
+    <div class="form-group"><label>Tempatkan di PIT</label>
+      <select id="glPit">
+        <option value="">- Belum ditempatkan -</option>
+        <option>PIT 3</option><option>PIT 4</option><option>PIT 5</option>
+        <option>EMIRATES</option><option>DISPOSAL RL50</option>
+      </select>
+    </div>
+  `, `<button class="btn btn-outline" onclick="Modal.close()">Batal</button>
+      <button class="btn btn-primary" onclick="saveNewGL()">Simpan</button>`);
+}
+
+function saveNewGL(){
+  const data = {
+    nrp: document.getElementById('glNrp').value.trim(),
+    nama: document.getElementById('glNama').value.trim(),
+    jabatan: document.getElementById('glJab').value.trim(),
+    noHp: document.getElementById('glHp').value.trim(),
+    pit: document.getElementById('glPit').value
+  };
+  if(!data.nrp || !data.nama){ App.toast('NRP & Nama wajib','error'); return; }
+  DB.add('groupLeaders', data);
+  DB.addActivity(`Group Leader baru ${data.nama} ditambahkan`);
+  Modal.close();
+  renderGLTable(); renderBoard(); loadPits();
+  App.toast('Group Leader ditambahkan');
+}
+
+function editGL(id){
+  const g = DB.get('groupLeaders', id);
+  Modal.show('Edit Group Leader',`
+    <div class="form-group"><label>NRP</label><input id="glNrp" value="${g.nrp}"></div>
+    <div class="form-group"><label>Nama</label><input id="glNama" value="${g.nama}"></div>
+    <div class="form-group"><label>Jabatan</label><input id="glJab" value="${g.jabatan||''}"></div>
+    <div class="form-group"><label>No. HP</label><input id="glHp" value="${g.noHp||''}"></div>
+    <div class="form-group"><label>Tempatkan di PIT</label>
+      <select id="glPit">
+        <option value="">- Belum ditempatkan -</option>
+        ${['PIT 3','PIT 4','PIT 5','EMIRATES','DISPOSAL RL50'].map(p=>`<option ${g.pit===p?'selected':''}>${p}</option>`).join('')}
+      </select>
+    </div>
+  `, `<button class="btn btn-outline" onclick="Modal.close()">Batal</button>
+      <button class="btn btn-primary" onclick="updGL(${id})">Update</button>`);
+}
+
+function updGL(id){
+  const data = {
+    nrp: document.getElementById('glNrp').value.trim(),
+    nama: document.getElementById('glNama').value.trim(),
+    jabatan: document.getElementById('glJab').value.trim(),
+    noHp: document.getElementById('glHp').value.trim(),
+    pit: document.getElementById('glPit').value
+  };
+  DB.update('groupLeaders', id, data);
+  DB.addActivity(`Group Leader ${data.nama} diperbarui`);
+  Modal.close();
+  renderGLTable(); renderBoard(); loadPits();
+  App.toast('GL diperbarui');
+}
+
+function delGL(id){
+  App.confirm('Yakin hapus Group Leader ini?', ()=>{
+    DB.remove('groupLeaders', id);
+    renderGLTable(); renderBoard(); loadPits();
+    App.toast('Dihapus');
+  });
+}
+
+function resetGL(){ App.confirm('Reset semua penempatan?', ()=>{ App.toast('Reset'); }); }
+function saveGL(){ DB.addActivity('Penempatan Group Leader disimpan'); App.toast('Perubahan disimpan'); }
+
+/* ================================================
+   TAMBAH FLEET BARU
+   ================================================ */
+function openAddFleetModal(){
+  const pits = ['PIT 3','PIT 4','PIT 5','EMIRATES','DISPOSAL RL50'];
+  const colors = {'PIT 3':'#dc2626','PIT 4':'#2563eb','PIT 5':'#16a34a','EMIRATES':'#9333ea','DISPOSAL RL50':'#f59e0b'};
+  
+  // Auto-suggest fleet ID berdasarkan PIT yang paling banyak fleet-nya
+  const allFleets = DB.getFleets();
+  const fleetIds = allFleets.map(f=> f.id);
+  // Cari nomor terbesar (E5523 → ambil 5523, lalu +1)
+  let maxNum = 5520;
+  fleetIds.forEach(id=>{
+    const m = id.match(/(\d+)/);
+    if(m){ const n = parseInt(m[1]); if(n > maxNum) maxNum = n; }
+  });
+  const suggestedId = 'E' + (maxNum + 1);
+  
+  Modal.show('+ Tambah Fleet Baru', `
+    <div style="background:#eff6ff;padding:12px;border-radius:8px;border-left:3px solid #2563eb;margin-bottom:14px;font-size:13px;color:#1e40af;">
+      💡 <strong>Info:</strong> Fleet baru akan dibuat dengan slot kosong (Kapten Fleet + GL2-GL5). Anda bisa drag-drop Group Leader ke slot tersebut setelah fleet dibuat.
+    </div>
+    
+    <div class="form-group">
+      <label>ID Fleet <span class="req">*</span></label>
+      <input type="text" id="newFleetId" value="${suggestedId}" placeholder="Contoh: E5530" autofocus style="font-family:monospace;font-size:14px;">
+      <small style="color:#6b7280;">Format: E + nomor (misal E5530). ID harus unik.</small>
+    </div>
+    
+    <div class="form-group">
+      <label>Lokasi PIT / Disposal <span class="req">*</span></label>
+      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:6px;">
+        ${pits.map((p,i)=>`
+          <label style="display:flex;align-items:center;gap:8px;padding:10px;border:2px solid #e5e7eb;border-radius:8px;cursor:pointer;transition:.15s;" onmouseover="this.style.borderColor='${colors[p]}';" onmouseout="if(!this.querySelector('input').checked)this.style.borderColor='#e5e7eb';" onclick="document.querySelectorAll('.fleet-pit-opt').forEach(x=>x.style.borderColor='#e5e7eb');this.style.borderColor='${colors[p]}';this.style.background='${colors[p]}10';" class="fleet-pit-opt">
+            <input type="radio" name="newFleetPit" value="${p}" ${p===activePit?'checked':''} style="width:auto;accent-color:${colors[p]};">
+            <span style="color:${colors[p]};font-weight:600;font-size:13px;">📍 ${p}</span>
+          </label>
+        `).join('')}
+      </div>
+    </div>
+    
+    <div class="form-group">
+      <label>Nama Fleet (Opsional)</label>
+      <input type="text" id="newFleetName" placeholder="Contoh: Fleet Pagi A, Fleet Khusus DT, dll">
+      <small style="color:#6b7280;">Beri nama deskriptif jika perlu, atau biarkan kosong (akan dipakai ID Fleet sebagai nama).</small>
+    </div>
+    
+    <div style="background:#fef3c7;padding:10px 12px;border-radius:8px;border-left:3px solid #f59e0b;font-size:12px;color:#92400e;margin-top:14px;">
+      ⚠️ <strong>Setelah fleet dibuat:</strong> Anda perlu set Kapten Fleet dan anggota GL secara manual dengan drag-drop, atau klik tombol "⭐ Jadikan Kapten" pada Group Leader yang dipilih.
+    </div>
+  `, `
+    <button class="btn btn-outline" onclick="Modal.close()">Batal</button>
+    <button class="btn btn-primary" onclick="confirmAddFleet()" style="background:#16a34a;border-color:#16a34a;">✅ Buat Fleet</button>
+  `);
+}
+
+function confirmAddFleet(){
+  const id = document.getElementById('newFleetId').value.trim();
+  const name = document.getElementById('newFleetName').value.trim();
+  const pitRadio = document.querySelector('input[name="newFleetPit"]:checked');
+  
+  if(!id){ App.toast('ID Fleet wajib diisi','error'); return; }
+  if(!pitRadio){ App.toast('Pilih PIT/Disposal','error'); return; }
+  
+  // Cek duplikat
+  const existing = DB.getFleets().find(f=> f.id.toLowerCase() === id.toLowerCase());
+  if(existing){
+    App.toast(`ID Fleet "${id}" sudah ada di ${existing.pit}. Gunakan ID lain.`,'error');
+    return;
+  }
+  
+  const pit = pitRadio.value;
+  
+  // Buat fleet baru dengan slot kosong
+  const newFleet = {
+    id: id,
+    nama: name || id,
+    pit: pit,
+    kapten: null,
+    members: []
+  };
+  
+  DB.addFleet(newFleet);
+  DB.addActivity(`Fleet ${id} ditambahkan di ${pit}`);
+  Modal.close();
+  App.toast(`✅ Fleet "${id}" berhasil dibuat di ${pit}`,'success');
+  
+  // Switch ke PIT yang baru saja ditambah fleetnya
+  activePit = pit;
+  loadPits();
+  renderBoard();
+  renderGLTable();
+}
+
+loadPits();
+renderBoard();
+renderGLTable();
+
+/* ================================================
+   IMPORT EXCEL FEATURE - GROUP LEADER
+   ================================================ */
+
+const VALID_PITS = ['PIT 3','PIT 4','PIT 5','EMIRATES','DISPOSAL RL50'];
+
+function downloadTemplateGL(){
+  const wb = XLSX.utils.book_new();
+  const data = [
+    ['NRP', 'Nama Lengkap', 'Jabatan', 'No HP', 'PIT', 'Kapten Fleet'],
+    ['26000999', 'Budi Santoso', 'GL - PIT 3', '+62 812-3456-7890', 'PIT 3', 'Ya'],
+    ['26000888', 'Andi Wijaya', 'GL - PIT 4', '+62 813-1234-5678', 'PIT 4', 'Tidak'],
+    ['26000777', 'Sari Lestari', 'GL - EMIRATES', '+62 822-9876-5432', 'EMIRATES', 'Ya'],
+    ['', '', '', '', '', ''],
+    ['', '', '', '', '', ''],
+    ['', '', '', '', '', ''],
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(data);
+  ws['!cols'] = [{wch:12},{wch:25},{wch:20},{wch:20},{wch:18},{wch:14},{wch:5},{wch:60}];
+  const note = [
+    [],
+    ['PETUNJUK PENGISIAN:'],
+    ['1. NRP & Nama Lengkap WAJIB diisi'],
+    ['2. Jabatan: contoh "GL - PIT 3", "Section Head", dll'],
+    ['3. No HP: format bebas'],
+    ['4. PIT: kosong (belum ditempatkan) atau salah satu dari: '+VALID_PITS.join(', ')],
+    ['5. Kapten Fleet: "Ya" / "Tidak" / kosong (default: Tidak)'],
+    ['6. Hanya boleh ada 1 Kapten per PIT'],
+    ['7. Baris kosong otomatis di-skip'],
+    ['8. JANGAN ubah nama kolom baris pertama'],
+  ];
+  XLSX.utils.sheet_add_aoa(ws, note, {origin:'H1'});
+  XLSX.utils.book_append_sheet(wb, ws, 'Group Leader');
+  XLSX.writeFile(wb, 'template-group-leader-amm-sigap.xlsx');
+  App.toast('Template Excel berhasil di-download','success');
+}
+
+function openImportGL(){
+  Modal.show('📤 Import Group Leader dari Excel', `
+    <div style="background:#fff5f5;padding:12px;border-radius:8px;border:1px solid #fee2e2;margin-bottom:14px;font-size:13px;color:#7c2d2d;">
+      <strong>💡 Tips:</strong> Untuk hasil terbaik, gunakan template yang sudah disediakan. 
+      <a onclick="downloadTemplateGL();return false;" style="color:#dc2626;font-weight:600;cursor:pointer;text-decoration:underline;">📥 Download Template</a>
+    </div>
+    <div class="form-group">
+      <label>Pilih File Excel (.xlsx atau .xls)</label>
+      <input type="file" id="excelFileGL" accept=".xlsx,.xls" onchange="previewExcelGL(event)" style="padding:8px;border:2px dashed #dc2626;border-radius:8px;width:100%;background:#fff5f5;cursor:pointer;">
+    </div>
+    <div id="excelPreviewGL"></div>
+  `, `<button class="btn btn-outline" onclick="Modal.close()">Batal</button>`);
+}
+
+let importedGLData = [];
+
+function previewExcelGL(event){
+  const file = event.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e){
+    try {
+      const data = new Uint8Array(e.target.result);
+      const wb = XLSX.read(data, {type:'array'});
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, {header:1, defval:''});
+      if(rows.length < 2){
+        document.getElementById('excelPreviewGL').innerHTML = `<div style="background:#fef2f2;padding:12px;border-radius:8px;color:#dc2626;">❌ File kosong atau tidak ada data</div>`;
+        return;
+      }
+      const dataRows = rows.slice(1);
+      const valid = [];
+      const errors = [];
+      const existingNrps = DB.list('groupLeaders').map(g=> (g.nrp||'').toString());
+      
+      dataRows.forEach((row, idx)=>{
+        const lineNo = idx + 2;
+        const nrp = (row[0]||'').toString().trim();
+        const nama = (row[1]||'').toString().trim();
+        const jabatan = (row[2]||'GL').toString().trim() || 'GL';
+        const noHp = (row[3]||'').toString().trim();
+        const pitRaw = (row[4]||'').toString().trim();
+        const kaptenRaw = (row[5]||'').toString().trim().toLowerCase();
+        if(!nrp && !nama && !pitRaw) return;
+        if(!nama){ errors.push(`Baris ${lineNo}: Nama kosong`); return; }
+        if(!nrp){ errors.push(`Baris ${lineNo} (${nama}): NRP kosong`); return; }
+        // Validate PIT
+        let pit = '';
+        if(pitRaw){
+          const matched = VALID_PITS.find(p=> p.toLowerCase() === pitRaw.toLowerCase());
+          if(!matched){
+            errors.push(`Baris ${lineNo} (${nama}): PIT tidak valid → "${pitRaw}". Pilihan: ${VALID_PITS.join(', ')}`);
+            return;
+          }
+          pit = matched;
+        }
+        const isKapten = ['ya','y','yes','true','1'].includes(kaptenRaw);
+        const isDup = existingNrps.includes(nrp);
+        valid.push({nrp, nama, jabatan, noHp, pit, isKapten, isDup});
+      });
+      
+      // Cek konflik kapten (>1 kapten per PIT dari Excel)
+      const kaptenByPit = {};
+      valid.filter(v=> v.isKapten && v.pit).forEach(v=>{
+        kaptenByPit[v.pit] = (kaptenByPit[v.pit]||0) + 1;
+      });
+      Object.entries(kaptenByPit).forEach(([pit, count])=>{
+        if(count > 1) errors.push(`Konflik: Ada ${count} Kapten Fleet di ${pit}, hanya boleh 1`);
+      });
+      
+      importedGLData = valid;
+      const dupCount = valid.filter(v=>v.isDup).length;
+      const kaptenCount = valid.filter(v=>v.isKapten).length;
+      
+      let html = `
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0;">
+          <div style="background:#dcfce7;padding:10px;border-radius:8px;text-align:center;"><div style="font-size:22px;font-weight:700;color:#16a34a;">${valid.length}</div><div style="font-size:11px;color:#15803d;">Valid</div></div>
+          <div style="background:#fef3c7;padding:10px;border-radius:8px;text-align:center;"><div style="font-size:22px;font-weight:700;color:#d97706;">${dupCount}</div><div style="font-size:11px;color:#92400e;">Dup NRP</div></div>
+          <div style="background:#fff7ed;padding:10px;border-radius:8px;text-align:center;"><div style="font-size:22px;font-weight:700;color:#ea580c;">${kaptenCount}</div><div style="font-size:11px;color:#9a3412;">Kapten ⭐</div></div>
+          <div style="background:#fee2e2;padding:10px;border-radius:8px;text-align:center;"><div style="font-size:22px;font-weight:700;color:#dc2626;">${errors.length}</div><div style="font-size:11px;color:#991b1b;">Error</div></div>
+        </div>
+      `;
+      if(errors.length > 0){
+        html += `<details style="background:#fef2f2;padding:10px;border-radius:8px;margin-bottom:14px;"><summary style="cursor:pointer;color:#dc2626;font-weight:600;font-size:13px;">⚠️ Lihat ${errors.length} error</summary><ul style="margin:8px 0 0;padding-left:20px;font-size:12px;color:#7f1d1d;">${errors.slice(0,20).map(e=>`<li>${e}</li>`).join('')}</ul></details>`;
+      }
+      if(valid.length > 0){
+        html += `
+          <strong style="display:block;margin-bottom:8px;font-size:13px;">Preview Data (${valid.length} baris):</strong>
+          <div style="max-height:280px;overflow-y:auto;border:1px solid #e5e7eb;border-radius:8px;">
+            <table style="width:100%;font-size:12px;border-collapse:collapse;">
+              <thead style="position:sticky;top:0;background:#f9fafb;"><tr><th style="padding:6px;text-align:left;">NRP</th><th style="padding:6px;text-align:left;">Nama</th><th style="padding:6px;text-align:left;">PIT</th><th style="padding:6px;text-align:center;">Kapten</th><th style="padding:6px;text-align:center;">Status</th></tr></thead>
+              <tbody>
+                ${valid.map(v=>`<tr style="border-top:1px solid #f3f4f6;${v.isDup?'background:#fffbeb;':''}"><td style="padding:6px;font-family:monospace;">${v.nrp}</td><td style="padding:6px;font-weight:600;">${v.nama}</td><td style="padding:6px;">${v.pit||'<span style="color:#9ca3af;">Belum ditempatkan</span>'}</td><td style="padding:6px;text-align:center;">${v.isKapten?'⭐':'-'}</td><td style="padding:6px;text-align:center;">${v.isDup?'<span style="color:#d97706;font-size:11px;">⚠ Dup</span>':'<span style="color:#16a34a;font-size:11px;">✓ Baru</span>'}</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div style="margin-top:14px;padding:12px;background:#eff6ff;border-radius:8px;border:1px solid #bfdbfe;">
+            <strong style="color:#1e40af;display:block;margin-bottom:8px;font-size:13px;">Pilih Mode Import:</strong>
+            <label style="display:flex;align-items:flex-start;gap:8px;padding:8px;cursor:pointer;border-radius:6px;"><input type="radio" name="importModeGL" value="add" checked style="margin-top:3px;"><div><div style="font-weight:600;font-size:13px;">➕ Tambah Baru (Recommended)</div><div style="font-size:11px;color:#6b7280;">Data lama tetap, NRP duplikat di-skip.</div></div></label>
+            <label style="display:flex;align-items:flex-start;gap:8px;padding:8px;cursor:pointer;border-radius:6px;"><input type="radio" name="importModeGL" value="update" style="margin-top:3px;"><div><div style="font-weight:600;font-size:13px;">🔄 Update + Tambah</div><div style="font-size:11px;color:#6b7280;">Data dengan NRP sama akan di-update.</div></div></label>
+            <label style="display:flex;align-items:flex-start;gap:8px;padding:8px;cursor:pointer;border-radius:6px;"><input type="radio" name="importModeGL" value="replace" style="margin-top:3px;"><div><div style="font-weight:600;font-size:13px;color:#dc2626;">⚠️ Ganti Semua (Hati-hati!)</div><div style="font-size:11px;color:#6b7280;">Semua GL lama dihapus, diganti data Excel.</div></div></label>
+          </div>
+          <button class="btn-primary btn-block" style="margin-top:14px;background:#16a34a;color:white;border:none;padding:10px;border-radius:8px;cursor:pointer;font-weight:600;font-size:14px;" onclick="confirmImportGL()">✅ Import ${valid.length} Group Leader</button>
+        `;
+      }
+      document.getElementById('excelPreviewGL').innerHTML = html;
+    } catch(err){
+      document.getElementById('excelPreviewGL').innerHTML = `<div style="background:#fef2f2;padding:12px;border-radius:8px;color:#dc2626;">❌ Gagal membaca file: ${err.message}</div>`;
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function confirmImportGL(){
+  if(importedGLData.length === 0) return App.toast('Tidak ada data untuk diimport','error');
+  const mode = document.querySelector('input[name="importModeGL"]:checked').value;
+  const modeLabel = {'add':'Tambah Baru','update':'Update + Tambah','replace':'Ganti Semua'}[mode];
+  if(mode === 'replace'){
+    if(!confirm(`⚠️ PERINGATAN: Mode "Ganti Semua" akan menghapus SEMUA ${DB.list('groupLeaders').length} Group Leader yang ada dan menggantinya dengan ${importedGLData.length} data dari Excel.\n\nLanjutkan?`)) return;
+  }
+  let added = 0, updated = 0, skipped = 0;
+  if(mode === 'replace'){
+    const data = DB.load();
+    data.groupLeaders = [];
+    DB.save(data);
+    importedGLData.forEach(g=>{
+      DB.add('groupLeaders', {nrp:g.nrp,nama:g.nama,jabatan:g.jabatan,noHp:g.noHp,pit:g.pit,isKapten:g.isKapten});
+      added++;
+    });
+  } else {
+    importedGLData.forEach(g=>{
+      const existing = DB.list('groupLeaders').find(x=> x.nrp === g.nrp);
+      if(existing){
+        if(mode === 'update'){
+          DB.update('groupLeaders', existing.id, {nama:g.nama,jabatan:g.jabatan,noHp:g.noHp,pit:g.pit,isKapten:g.isKapten});
+          updated++;
+        } else { skipped++; }
+      } else {
+        DB.add('groupLeaders', {nrp:g.nrp,nama:g.nama,jabatan:g.jabatan,noHp:g.noHp,pit:g.pit,isKapten:g.isKapten});
+        added++;
+      }
+    });
+  }
+  // Pastikan hanya 1 kapten per PIT (cleanup)
+  VALID_PITS.forEach(pit=>{
+    const inPit = DB.list('groupLeaders').filter(g=> g.pit === pit && g.isKapten);
+    if(inPit.length > 1){
+      // Keep first, demote others
+      inPit.slice(1).forEach(g=> DB.update('groupLeaders', g.id, {isKapten:false}));
+    }
+  });
+  
+  DB.addActivity(`Import Group Leader: ${added} baru, ${updated} update, ${skipped} skip (${modeLabel})`);
+  Modal.close();
+  importedGLData = [];
+  App.toast(`✅ Berhasil! ${added} ditambahkan, ${updated} diupdate${skipped>0?', '+skipped+' di-skip':''}`,'success');
+  loadPits();
+  renderBoard();
+  renderGLTable();
+}
+</script>
+</body>
+</html>

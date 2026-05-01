@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Unit / Equipment - AMM SIGAP</title>
+<link rel="stylesheet" href="assets/styles.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+<div id="shell" class="app">
+  <main class="main">
+    <header id="topbar" class="topbar" data-title="Unit / Equipment" data-sub="Kelola data unit / equipment perusahaan"></header>
+    <div class="content">
+      <!-- KPIs -->
+      <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);">
+        <div class="kpi"><div class="kpi-ic" style="background:#fee2e2;color:#dc2626;">⛏️</div><div class="kpi-info"><div class="lbl">Total Unit</div><div class="num" id="kTotal">0 <span class="unit">Unit</span></div><div class="tag" style="cursor:pointer;" onclick="filterStatus('')">Lihat Semua</div></div></div>
+        <div class="kpi"><div class="kpi-ic" style="background:#fef3c7;color:#f59e0b;">🚛</div><div class="kpi-info"><div class="lbl">Unit Aktif</div><div class="num" id="kAktif">0 <span class="unit">Unit</span></div><div class="tag" style="cursor:pointer;" onclick="filterStatus('Aktif')">Lihat Semua</div></div></div>
+        <div class="kpi"><div class="kpi-ic" style="background:#ccfbf1;color:#0d9488;">🔧</div><div class="kpi-info"><div class="lbl">Unit Maintenance</div><div class="num" id="kMaint">0 <span class="unit">Unit</span></div><div class="tag" style="cursor:pointer;" onclick="filterStatus('Maintenance')">Lihat Semua</div></div></div>
+        <div class="kpi"><div class="kpi-ic" style="background:#f3f4f6;color:#6b7280;">⏻</div><div class="kpi-info"><div class="lbl">Unit Non Aktif</div><div class="num" id="kNonaktif">0 <span class="unit">Unit</span></div><div class="tag" style="cursor:pointer;" onclick="filterStatus('Non Aktif')">Lihat Semua</div></div></div>
+      </div>
+
+      <div>
+        <div>
+          <div class="card">
+            <div class="tabs">
+              <div class="tab active">Daftar Unit</div>
+              <div class="tab" onclick="App.toast('Riwayat akan segera tersedia')">Riwayat Perubahan</div>
+              <div class="tab" onclick="App.toast('Status maintenance akan segera tersedia')">Status Maintenance</div>
+            </div>
+            <div class="search-bar">
+              <input id="searchU" placeholder="🔍 Cari unit berdasarkan ID atau nama..." oninput="renderU()">
+              <select id="ftipe" onchange="renderU()">
+                <option value="">Semua Tipe</option>
+                <option>DT</option><option>PC2000</option><option>PC1250</option>
+                <option>Dozer</option><option>SRT</option><option>Wheel Loader</option><option>Grader</option>
+              </select>
+              <select id="fstatus" onchange="renderU()">
+                <option value="">Semua Status</option>
+                <option>Aktif</option><option>Maintenance</option><option>Non Aktif</option>
+              </select>
+              <button class="btn btn-outline" onclick="downloadTemplateUnit()" title="Download template Excel">📥 Template</button>
+              <button class="btn btn-outline" style="border-color:#16a34a;color:#16a34a;" onclick="openImportUnit()" title="Import dari Excel">📤 Import Excel</button>
+              <button class="btn btn-primary" onclick="newU()">+ Tambah Unit</button>
+            </div>
+            <div style="overflow-x:auto;">
+              <table>
+                <thead><tr><th>No</th><th>Unit ID</th><th>Nama Unit</th><th>Tipe</th><th>Merk / Model</th><th>Status</th><th>Lokasi Saat Ini</th><th>Aksi</th></tr></thead>
+                <tbody id="uTbody"></tbody>
+              </table>
+            </div>
+            <div class="flex-between mt-12">
+              <div id="uInfo" class="text-gray f-12"></div>
+              <div class="pagination" id="uPag"></div>
+            </div>
+          </div>
+
+          <div class="info-block mt-16">
+            <h4>⚙️ Informasi</h4>
+            <ul>
+              <li>Unit yang sudah ditambahkan dapat digunakan untuk penempatan fleet di semua PIT.</li>
+              <li>Pastikan data unit diisi dengan benar untuk memudahkan proses penempatan dan pelaporan.</li>
+              <li>Status unit akan mempengaruhi ketersediaan unit saat penempatan fleet.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="assets/db.js"></script>
+<script src="assets/logo.js"></script>
+<script src="assets/app.js"></script>
+<script>
+App.init('unit');
+let pageU=1, perPageU=10;
+
+function renderU(){
+  const all = DB.list('units');
+  document.getElementById('kTotal').innerHTML = `${all.length} <span class="unit">Unit</span>`;
+  document.getElementById('kAktif').innerHTML = `${all.filter(u=>u.status==='Aktif').length} <span class="unit">Unit</span>`;
+  document.getElementById('kMaint').innerHTML = `${all.filter(u=>u.status==='Maintenance').length} <span class="unit">Unit</span>`;
+  document.getElementById('kNonaktif').innerHTML = `${all.filter(u=>u.status==='Non Aktif').length} <span class="unit">Unit</span>`;
+
+  const q = document.getElementById('searchU').value.toLowerCase();
+  const ft = document.getElementById('ftipe').value;
+  const fs = document.getElementById('fstatus').value;
+  let f = all.filter(u=>{
+    if(q && !(u.unitId.toLowerCase().includes(q) || u.nama.toLowerCase().includes(q))) return false;
+    if(ft && u.tipe !== ft) return false;
+    if(fs && u.status !== fs) return false;
+    return true;
+  });
+  const totalPages = Math.max(1,Math.ceil(f.length/perPageU));
+  if(pageU>totalPages) pageU=1;
+  const slice = f.slice((pageU-1)*perPageU, pageU*perPageU);
+  document.getElementById('uTbody').innerHTML = slice.map((u,i)=>{
+    const stClass = u.status==='Aktif'?'tag-green':u.status==='Maintenance'?'tag-orange':'tag-gray';
+    return `<tr>
+      <td>${(pageU-1)*perPageU+i+1}</td>
+      <td style="color:#dc2626;font-weight:600;">${u.unitId}</td>
+      <td>${u.nama}</td>
+      <td><span class="tag ${unitTagClass(u.tipe)}">${unitLabel(u.tipe)}</span></td>
+      <td>${u.merk}</td>
+      <td><span class="tag ${stClass}">${u.status}</span></td>
+      <td>${u.lokasi||'-'}</td>
+      <td>
+        <button class="btn-icon edit" onclick="editU(${u.id})">✏️</button>
+        <button class="btn-icon delete" onclick="delU(${u.id})">🗑️</button>
+      </td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="8" class="empty">Tidak ada data</td></tr>';
+  document.getElementById('uInfo').textContent = `Menampilkan ${f.length>0?(pageU-1)*perPageU+1:0} - ${Math.min(pageU*perPageU,f.length)} dari ${f.length} data`;
+
+  let pag='<button onclick="gpU('+(pageU-1)+')" '+(pageU<=1?'disabled':'')+'>←</button>';
+  for(let i=1;i<=Math.min(totalPages,5);i++) pag+=`<button class="${pageU===i?'active':''}" onclick="gpU(${i})">${i}</button>`;
+  if(totalPages>5) pag+=`<button>...</button><button class="${pageU===totalPages?'active':''}" onclick="gpU(${totalPages})">${totalPages}</button>`;
+  pag+='<button onclick="gpU('+(pageU+1)+')" '+(pageU>=totalPages?'disabled':'')+'>→</button>';
+  document.getElementById('uPag').innerHTML=pag;
+}
+function gpU(p){pageU=p;renderU();}
+
+function filterStatus(s){
+  document.getElementById('fstatus').value = s;
+  renderU();
+}
+
+function newU(){
+  openUnitFormSlide('Tambah Unit / Equipment Baru', null);
+}
+function resetUForm(){closeUnitFormSlide();}
+
+function editU(id){
+  const u = DB.get('units', id);
+  if(!u) return;
+  openUnitFormSlide(`Edit Unit: ${u.unitId}`, u);
+}
+
+function openUnitFormSlide(title, u){
+  let overlay = document.getElementById('unitSlideOverlay');
+  if(!overlay){
+    overlay = document.createElement('div');
+    overlay.id = 'unitSlideOverlay';
+    overlay.className = 'slide-overlay';
+    overlay.innerHTML = `<div class="slide-backdrop" onclick="closeUnitFormSlide()"></div><div class="slide-panel" id="unitSlidePanel"></div>`;
+    document.body.appendChild(overlay);
+  }
+  
+  const isEdit = u !== null;
+  const headerColor = isEdit ? '#dc2626' : '#16a34a';
+  const headerBg = isEdit ? '#fff5f5' : '#f0fdf4';
+  
+  // Get lokasi options
+  const lokasiList = DB.list('lokasi');
+  const lokasiOpts = lokasiList.map(l=> `<option value="${l.nama}" ${isEdit && u.lokasi===l.nama?'selected':''}>${l.nama}</option>`).join('');
+  // Tambah Workshop & Pool
+  const extraLokasi = ['Workshop','Pool'];
+  const extraOpts = extraLokasi.map(l=> `<option value="${l}" ${isEdit && u.lokasi===l?'selected':''}>${l}</option>`).join('');
+  
+  document.getElementById('unitSlidePanel').innerHTML = `
+    <div class="slide-header" style="background:${headerBg};border-bottom:3px solid ${headerColor};">
+      <div style="display:flex;align-items:center;gap:12px;">
+        ${isEdit ? `
+          <div style="width:44px;height:44px;background:#dc2626;color:white;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:20px;">⛏️</div>
+          <div>
+            <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.5px;font-weight:600;">✏️ Mode Edit</div>
+            <div style="font-weight:700;font-size:16px;color:#1f2937;font-family:monospace;">${u.unitId}</div>
+            <div style="font-size:11px;color:#9ca3af;">${u.nama}</div>
+          </div>
+        ` : `
+          <div style="width:44px;height:44px;background:${headerColor};color:white;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;">+</div>
+          <div>
+            <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.5px;font-weight:600;">✨ Mode Baru</div>
+            <div style="font-weight:700;font-size:16px;color:#1f2937;">Tambah Unit / Equipment</div>
+          </div>
+        `}
+      </div>
+      <button onclick="closeUnitFormSlide()" style="background:white;border:1px solid #e5e7eb;width:32px;height:32px;border-radius:50%;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center;color:#6b7280;" title="Tutup (Esc)">✕</button>
+    </div>
+    
+    <div class="slide-body">
+      <input type="hidden" id="ufHidden" value="${isEdit?u.id:''}">
+      
+      <div class="form-group">
+        <label>Unit ID <span class="req">*</span></label>
+        <input id="ufId" placeholder="Contoh: DA548108" value="${isEdit?u.unitId:''}" autofocus>
+      </div>
+      
+      <div class="form-group">
+        <label>Nama Unit <span class="req">*</span></label>
+        <input id="ufNama" placeholder="Contoh: DT 548108" value="${isEdit?u.nama:''}">
+      </div>
+      
+      <div class="form-group">
+        <label>Tipe Unit <span class="req">*</span></label>
+        <select id="ufTipe">
+          <option value="">Pilih Tipe Unit</option>
+          ${['DT','PC2000','PC1250','Dozer','SRT','Wheel Loader','Grader','Excavator'].map(t=>`<option ${isEdit&&u.tipe===t?'selected':''}>${t}</option>`).join('')}
+        </select>
+      </div>
+      
+      <div class="form-group">
+        <label>Merk / Model <span class="req">*</span></label>
+        <input id="ufMerk" placeholder="Contoh: KOMATSU PC2000" value="${isEdit?u.merk:''}">
+      </div>
+      
+      <div class="form-group">
+        <label>Status <span class="req">*</span></label>
+        <select id="ufStatus">
+          <option ${isEdit&&u.status==='Aktif'?'selected':''}>Aktif</option>
+          <option ${isEdit&&u.status==='Maintenance'?'selected':''}>Maintenance</option>
+          <option ${isEdit&&u.status==='Non Aktif'?'selected':''}>Non Aktif</option>
+        </select>
+      </div>
+      
+      <div class="form-group">
+        <label>Lokasi Saat Ini (PIT) <span class="req">*</span></label>
+        <select id="ufLokasi">
+          <option value="">Pilih Lokasi</option>
+          ${lokasiOpts}
+          ${extraOpts}
+        </select>
+      </div>
+      
+      <div style="background:#dbeafe;border-radius:8px;padding:10px 14px;font-size:12px;color:#1e40af;margin-top:8px;">
+        ℹ️ Unit akan tersedia di semua pilihan PIT saat penempatan fleet.
+      </div>
+      
+      ${isEdit ? `
+        <div style="background:#fef3c7;padding:10px 12px;border-radius:8px;border-left:3px solid #f59e0b;font-size:12px;color:#92400e;margin-top:14px;">
+          ⚠️ <strong>Perhatian:</strong> Anda sedang mengedit unit <strong>${u.unitId}</strong>. Pastikan tidak salah unit sebelum menyimpan.
+        </div>
+      ` : ''}
+    </div>
+    
+    <div class="slide-footer">
+      <button class="btn btn-outline" onclick="closeUnitFormSlide()">Batal</button>
+      <button class="btn btn-primary" onclick="saveU()" style="background:${headerColor};border-color:${headerColor};">
+        ${isEdit ? '💾 Simpan Perubahan' : '✅ Tambahkan Unit'}
+      </button>
+    </div>
+  `;
+  
+  setTimeout(()=> overlay.classList.add('show'), 10);
+  document.addEventListener('keydown', escCloseUnitSlide);
+}
+
+function closeUnitFormSlide(){
+  const overlay = document.getElementById('unitSlideOverlay');
+  if(overlay){
+    overlay.classList.remove('show');
+    setTimeout(()=> { 
+      if(overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); 
+    }, 300);
+  }
+  document.removeEventListener('keydown', escCloseUnitSlide);
+}
+
+function escCloseUnitSlide(e){
+  if(e.key === 'Escape') closeUnitFormSlide();
+}
+
+function saveU(){
+  const id = document.getElementById('ufHidden').value;
+  const data = {
+    unitId: document.getElementById('ufId').value.trim(),
+    nama: document.getElementById('ufNama').value.trim(),
+    tipe: document.getElementById('ufTipe').value,
+    merk: document.getElementById('ufMerk').value.trim(),
+    status: document.getElementById('ufStatus').value,
+    lokasi: document.getElementById('ufLokasi').value
+  };
+  if(!data.unitId || !data.nama || !data.tipe || !data.merk || !data.lokasi){
+    App.toast('Lengkapi semua data wajib','error'); return;
+  }
+  if(id){ 
+    DB.update('units', id, data); 
+    DB.addActivity(`Unit ${data.unitId} diperbarui`); 
+    App.toast(`✅ Unit ${data.unitId} berhasil diperbarui`,'success'); 
+  } else { 
+    DB.add('units', data); 
+    DB.addActivity(`Unit ${data.unitId} ditambahkan`); 
+    App.toast(`✅ Unit ${data.unitId} berhasil ditambahkan`,'success'); 
+  }
+  closeUnitFormSlide(); 
+  renderU();
+}
+
+function delU(id){
+  const u = DB.get('units', id);
+  if(!u) return;
+  if(window.confirm(`⚠️ Yakin hapus unit "${u.unitId}" (${u.nama})?\n\nTindakan ini tidak dapat dibatalkan.`)){
+    DB.remove('units', id);
+    DB.addActivity(`Unit ${u.unitId} dihapus`);
+    renderU(); 
+    App.toast(`Unit ${u.unitId} dihapus`,'success');
+  }
+}
+
+// Lokasi options di-render dinamis dalam openUnitFormSlide()
+renderU();
+
+/* ================================================
+   IMPORT EXCEL FEATURE - UNIT / EQUIPMENT
+   ================================================ */
+
+const VALID_TIPES_UNIT = ['DT','PC2000','PC1250','SRT','Dozer','Wheel Loader','Grader','Excavator'];
+const VALID_STATUS_UNIT = ['Aktif','Maintenance','Non Aktif'];
+
+function downloadTemplateUnit(){
+  const wb = XLSX.utils.book_new();
+  // Get available PIT options
+  const pits = DB.list('lokasi').map(l=>l.nama);
+  const pitsExample = pits.length > 0 ? pits.slice(0,3).join(', ') : 'PIT 3, PIT 4, PIT 5';
+  
+  const data = [
+    ['Unit ID', 'Nama Unit', 'Tipe', 'Merk / Model', 'Status', 'Lokasi (PIT)'],
+    ['DA548200', 'DT 548200', 'DT', 'HINO 500', 'Aktif', 'PIT 3'],
+    ['DA548201', 'DT 548201', 'DT', 'HINO 500', 'Aktif', 'PIT 3'],
+    ['DA548202', 'DT 548202', 'DT', 'HINO 500', 'Aktif', 'PIT 4'],
+    ['E5530', 'EX 5530', 'PC2000', 'KOMATSU PC2000', 'Aktif', 'PIT 3'],
+    ['D6T-02', 'Dozer D6T-02', 'Dozer', 'CAT D6T', 'Aktif', 'PIT 4'],
+    ['SRT5002', 'SRT 5002', 'SRT', 'SCANIA P450', 'Aktif', 'PIT 5'],
+    ['', '', '', '', '', ''],
+    ['', '', '', '', '', ''],
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(data);
+  ws['!cols'] = [{wch:14},{wch:18},{wch:14},{wch:22},{wch:14},{wch:18},{wch:5},{wch:60}];
+  const note = [
+    [],
+    ['PETUNJUK PENGISIAN:'],
+    ['1. Unit ID & Nama Unit WAJIB diisi (Unit ID harus unik)'],
+    ['2. Tipe: pilih salah satu dari → '+VALID_TIPES_UNIT.join(', ')],
+    ['3. Merk / Model: bebas, contoh "HINO 500", "KOMATSU PC2000"'],
+    ['4. Status: '+VALID_STATUS_UNIT.join(' / ')+' (default: Aktif)'],
+    ['5. Lokasi (PIT): pilih dari → '+pitsExample+(pits.length>3?'...':'')],
+    ['6. Lokasi bisa juga: "Workshop" atau "Pool" untuk unit non-PIT'],
+    ['7. Baris kosong otomatis di-skip'],
+    ['8. JANGAN ubah nama kolom baris pertama'],
+    [''],
+    ['CONTOH PENGGUNAAN PRAKTIS:'],
+    ['Untuk import banyak DT sekaligus (misal 50 unit DT baru):'],
+    ['- Copy baris pertama lalu ganti angka Unit ID-nya (DA548203, DA548204, dst)'],
+    ['- Set tipe=DT, merk=HINO 500 (atau merk lain), status=Aktif, lokasi sesuai PIT'],
+    ['- Save & upload via menu Import Excel'],
+  ];
+  XLSX.utils.sheet_add_aoa(ws, note, {origin:'H1'});
+  XLSX.utils.book_append_sheet(wb, ws, 'Unit');
+  XLSX.writeFile(wb, 'template-unit-amm-sigap.xlsx');
+  App.toast('Template Excel berhasil di-download','success');
+}
+
+function openImportUnit(){
+  Modal.show('📤 Import Unit / Equipment dari Excel', `
+    <div style="background:#fff5f5;padding:12px;border-radius:8px;border:1px solid #fee2e2;margin-bottom:14px;font-size:13px;color:#7c2d2d;">
+      <strong>💡 Tips:</strong> Untuk hasil terbaik, gunakan template yang sudah disediakan. 
+      <a onclick="downloadTemplateUnit();return false;" style="color:#dc2626;font-weight:600;cursor:pointer;text-decoration:underline;">📥 Download Template</a>
+    </div>
+    <div class="form-group">
+      <label>Pilih File Excel (.xlsx atau .xls)</label>
+      <input type="file" id="excelFileUnit" accept=".xlsx,.xls" onchange="previewExcelUnit(event)" style="padding:8px;border:2px dashed #dc2626;border-radius:8px;width:100%;background:#fff5f5;cursor:pointer;">
+    </div>
+    <div id="excelPreviewUnit"></div>
+  `, `<button class="btn btn-outline" onclick="Modal.close()">Batal</button>`);
+}
+
+let importedUnitData = [];
+
+function previewExcelUnit(event){
+  const file = event.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e){
+    try {
+      const data = new Uint8Array(e.target.result);
+      const wb = XLSX.read(data, {type:'array'});
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, {header:1, defval:''});
+      if(rows.length < 2){
+        document.getElementById('excelPreviewUnit').innerHTML = `<div style="background:#fef2f2;padding:12px;border-radius:8px;color:#dc2626;">❌ File kosong atau tidak ada data</div>`;
+        return;
+      }
+      const dataRows = rows.slice(1);
+      const valid = [];
+      const errors = [];
+      const existingUnitIds = DB.list('units').map(u=> (u.unitId||'').toString());
+      const validLokasi = DB.list('lokasi').map(l=>l.nama);
+      // Tambah lokasi non-PIT yang umum
+      const allValidLokasi = [...validLokasi, 'Workshop', 'Pool'];
+      
+      dataRows.forEach((row, idx)=>{
+        const lineNo = idx + 2;
+        const unitId = (row[0]||'').toString().trim();
+        const nama = (row[1]||'').toString().trim();
+        const tipeRaw = (row[2]||'').toString().trim();
+        const merk = (row[3]||'').toString().trim();
+        const statusRaw = (row[4]||'Aktif').toString().trim() || 'Aktif';
+        const lokasiRaw = (row[5]||'').toString().trim();
+        
+        if(!unitId && !nama && !tipeRaw) return; // skip empty
+        
+        if(!unitId){ errors.push(`Baris ${lineNo}: Unit ID kosong`); return; }
+        if(!nama){ errors.push(`Baris ${lineNo} (${unitId}): Nama Unit kosong`); return; }
+        
+        // Validate tipe (case-insensitive)
+        const tipe = VALID_TIPES_UNIT.find(t=> t.toLowerCase() === tipeRaw.toLowerCase());
+        if(!tipe){
+          errors.push(`Baris ${lineNo} (${unitId}): Tipe tidak valid → "${tipeRaw}". Pilihan: ${VALID_TIPES_UNIT.join(', ')}`);
+          return;
+        }
+        
+        // Validate merk
+        if(!merk){ errors.push(`Baris ${lineNo} (${unitId}): Merk/Model kosong`); return; }
+        
+        // Validate status (case-insensitive)
+        const status = VALID_STATUS_UNIT.find(s=> s.toLowerCase() === statusRaw.toLowerCase()) || 'Aktif';
+        
+        // Validate lokasi
+        if(!lokasiRaw){
+          errors.push(`Baris ${lineNo} (${unitId}): Lokasi kosong`);
+          return;
+        }
+        let lokasi = allValidLokasi.find(l=> l.toLowerCase() === lokasiRaw.toLowerCase());
+        if(!lokasi){
+          // Auto-add new lokasi if not in PIT list (might be a new PIT user wants to add)
+          lokasi = lokasiRaw; // accept it as-is
+        }
+        
+        const isDup = existingUnitIds.includes(unitId);
+        valid.push({unitId, nama, tipe, merk, status, lokasi, isDup});
+      });
+      
+      // Check duplicates within import file itself
+      const seenIds = new Set();
+      const dupInFile = [];
+      valid.forEach(v=>{
+        if(seenIds.has(v.unitId)) dupInFile.push(v.unitId);
+        seenIds.add(v.unitId);
+      });
+      if(dupInFile.length > 0){
+        errors.push(`Unit ID duplikat dalam file Excel: ${[...new Set(dupInFile)].join(', ')}`);
+      }
+      
+      importedUnitData = valid;
+      const dupCount = valid.filter(v=>v.isDup).length;
+      
+      let html = `
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0;">
+          <div style="background:#dcfce7;padding:10px;border-radius:8px;text-align:center;">
+            <div style="font-size:24px;font-weight:700;color:#16a34a;">${valid.length}</div>
+            <div style="font-size:11px;color:#15803d;">Data Valid</div>
+          </div>
+          <div style="background:#fef3c7;padding:10px;border-radius:8px;text-align:center;">
+            <div style="font-size:24px;font-weight:700;color:#d97706;">${dupCount}</div>
+            <div style="font-size:11px;color:#92400e;">Duplikat (Unit ID sudah ada)</div>
+          </div>
+          <div style="background:#fee2e2;padding:10px;border-radius:8px;text-align:center;">
+            <div style="font-size:24px;font-weight:700;color:#dc2626;">${errors.length}</div>
+            <div style="font-size:11px;color:#991b1b;">Error</div>
+          </div>
+        </div>
+      `;
+      
+      if(errors.length > 0){
+        html += `<details style="background:#fef2f2;padding:10px;border-radius:8px;margin-bottom:14px;">
+          <summary style="cursor:pointer;color:#dc2626;font-weight:600;font-size:13px;">⚠️ Lihat ${errors.length} error</summary>
+          <ul style="margin:8px 0 0;padding-left:20px;font-size:12px;color:#7f1d1d;">${errors.slice(0,30).map(e=>`<li>${e}</li>`).join('')}${errors.length>30?`<li>... dan ${errors.length-30} error lain</li>`:''}</ul>
+        </details>`;
+      }
+      
+      if(valid.length > 0){
+        // Group by tipe for summary
+        const byTipe = {};
+        valid.forEach(v=>{ byTipe[v.tipe] = (byTipe[v.tipe]||0)+1; });
+        const tipeBreakdown = Object.entries(byTipe).map(([t,c])=>`<span class="tag ${unitTagClass(t)}" style="margin-right:4px;">${unitLabel(t)}: ${c}</span>`).join('');
+        
+        html += `
+          <div style="margin-bottom:10px;font-size:12px;color:#6b7280;">
+            <strong>Breakdown:</strong> ${tipeBreakdown}
+          </div>
+          <strong style="display:block;margin-bottom:8px;font-size:13px;">Preview Data (${valid.length} baris):</strong>
+          <div style="max-height:280px;overflow-y:auto;border:1px solid #e5e7eb;border-radius:8px;">
+            <table style="width:100%;font-size:12px;border-collapse:collapse;">
+              <thead style="position:sticky;top:0;background:#f9fafb;">
+                <tr><th style="padding:6px;text-align:left;">Unit ID</th><th style="padding:6px;text-align:left;">Nama</th><th style="padding:6px;text-align:left;">Tipe</th><th style="padding:6px;text-align:left;">Merk</th><th style="padding:6px;text-align:left;">Lokasi</th><th style="padding:6px;text-align:center;">Status</th></tr>
+              </thead>
+              <tbody>
+                ${valid.map(v=>`
+                  <tr style="border-top:1px solid #f3f4f6;${v.isDup?'background:#fffbeb;':''}">
+                    <td style="padding:6px;color:#dc2626;font-weight:600;font-family:monospace;">${v.unitId}</td>
+                    <td style="padding:6px;">${v.nama}</td>
+                    <td style="padding:6px;"><span class="tag ${unitTagClass(v.tipe)}">${unitLabel(v.tipe)}</span></td>
+                    <td style="padding:6px;font-size:11px;">${v.merk}</td>
+                    <td style="padding:6px;">${v.lokasi}</td>
+                    <td style="padding:6px;text-align:center;">${v.isDup?'<span style="color:#d97706;font-size:11px;">⚠ Duplikat</span>':'<span style="color:#16a34a;font-size:11px;">✓ Baru</span>'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+          
+          <div style="margin-top:14px;padding:12px;background:#eff6ff;border-radius:8px;border:1px solid #bfdbfe;">
+            <strong style="color:#1e40af;display:block;margin-bottom:8px;font-size:13px;">Pilih Mode Import:</strong>
+            <label style="display:flex;align-items:flex-start;gap:8px;padding:8px;cursor:pointer;border-radius:6px;">
+              <input type="radio" name="importModeUnit" value="add" checked style="margin-top:3px;">
+              <div>
+                <div style="font-weight:600;font-size:13px;">➕ Tambah Baru (Recommended)</div>
+                <div style="font-size:11px;color:#6b7280;">Data lama tetap, baru ditambahkan, Unit ID duplikat di-skip.</div>
+              </div>
+            </label>
+            <label style="display:flex;align-items:flex-start;gap:8px;padding:8px;cursor:pointer;border-radius:6px;">
+              <input type="radio" name="importModeUnit" value="update" style="margin-top:3px;">
+              <div>
+                <div style="font-weight:600;font-size:13px;">🔄 Update + Tambah</div>
+                <div style="font-size:11px;color:#6b7280;">Unit ID sama akan di-update, baru ditambahkan.</div>
+              </div>
+            </label>
+            <label style="display:flex;align-items:flex-start;gap:8px;padding:8px;cursor:pointer;border-radius:6px;">
+              <input type="radio" name="importModeUnit" value="replace" style="margin-top:3px;">
+              <div>
+                <div style="font-weight:600;font-size:13px;color:#dc2626;">⚠️ Ganti Semua (Hati-hati!)</div>
+                <div style="font-size:11px;color:#6b7280;">Semua unit lama dihapus, diganti data Excel.</div>
+              </div>
+            </label>
+          </div>
+          
+          <button class="btn-primary btn-block" style="margin-top:14px;background:#16a34a;color:white;border:none;padding:10px;border-radius:8px;cursor:pointer;font-weight:600;font-size:14px;" onclick="confirmImportUnit()">✅ Import ${valid.length} Unit</button>
+        `;
+      }
+      document.getElementById('excelPreviewUnit').innerHTML = html;
+    } catch(err){
+      document.getElementById('excelPreviewUnit').innerHTML = `<div style="background:#fef2f2;padding:12px;border-radius:8px;color:#dc2626;">❌ Gagal membaca file: ${err.message}</div>`;
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function confirmImportUnit(){
+  if(importedUnitData.length === 0) return App.toast('Tidak ada data untuk diimport','error');
+  const mode = document.querySelector('input[name="importModeUnit"]:checked').value;
+  const modeLabel = {'add':'Tambah Baru','update':'Update + Tambah','replace':'Ganti Semua'}[mode];
+  if(mode === 'replace'){
+    if(!confirm(`⚠️ PERINGATAN: Mode "Ganti Semua" akan menghapus SEMUA ${DB.list('units').length} unit yang ada dan menggantinya dengan ${importedUnitData.length} data dari Excel.\n\nLanjutkan?`)) return;
+  }
+  let added = 0, updated = 0, skipped = 0;
+  if(mode === 'replace'){
+    const data = DB.load();
+    data.units = [];
+    DB.save(data);
+    importedUnitData.forEach(u=>{
+      DB.add('units', {unitId:u.unitId,nama:u.nama,tipe:u.tipe,merk:u.merk,status:u.status,lokasi:u.lokasi});
+      added++;
+    });
+  } else {
+    importedUnitData.forEach(u=>{
+      const existing = DB.list('units').find(x=> x.unitId === u.unitId);
+      if(existing){
+        if(mode === 'update'){
+          DB.update('units', existing.id, {nama:u.nama,tipe:u.tipe,merk:u.merk,status:u.status,lokasi:u.lokasi});
+          updated++;
+        } else { skipped++; }
+      } else {
+        DB.add('units', {unitId:u.unitId,nama:u.nama,tipe:u.tipe,merk:u.merk,status:u.status,lokasi:u.lokasi});
+        added++;
+      }
+    });
+  }
+  
+  DB.addActivity(`Import Unit/Equipment: ${added} baru, ${updated} update, ${skipped} skip (${modeLabel})`);
+  Modal.close();
+  importedUnitData = [];
+  App.toast(`✅ Berhasil! ${added} ditambahkan, ${updated} diupdate${skipped>0?', '+skipped+' di-skip':''}`,'success');
+  renderU();
+}
+</script>
+</body>
+</html>

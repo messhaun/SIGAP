@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daily Manpower - AMM SIGAP</title>
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<div id="shell" class="app">
+  <main class="main">
+    <header id="topbar" data-title="Daily Manpower" data-sub="Kelola penugasan operator per unit / equipment setiap hari"></header>
+
+    <!-- Filter Bar -->
+    <div class="card" style="padding:18px;margin-bottom:18px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;align-items:end;">
+        <div class="form-group" style="margin:0;">
+          <label>Lokasi / PIT</label>
+          <select id="fLokasi"><option value="">Semua PIT</option></select>
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label>Group Leader</label>
+          <select id="fGl"><option value="">Semua Group Leader</option></select>
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label>Status Penugasan</label>
+          <select id="fStatus">
+            <option value="">Semua Status</option>
+            <option value="Tersedia">Tersedia</option>
+            <option value="On Unit">On Unit</option>
+            <option value="Tidak Tersedia">Tidak Tersedia</option>
+            <option value="Izin">Izin</option>
+            <option value="Sakit">Sakit</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label>Cari Operator</label>
+          <input type="text" id="fSearch" placeholder="Cari nama operator atau unit...">
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-outline" onclick="resetFilter()">↺ Reset Filter</button>
+          <button class="btn-primary" onclick="savePenugasan()">💾 Simpan Penugasan</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Info Banner & Legend -->
+    <div class="card" style="padding:14px 18px;margin-bottom:18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;background:#fff5f5;border-color:#fee2e2;">
+      <div style="display:flex;gap:10px;align-items:center;color:#7c2d2d;font-size:13px;">
+        <span style="font-size:18px;">ℹ️</span>
+        <span>Pastikan setiap unit terisi oleh operator yang kompeten. Anda dapat mengganti operator jika ada yang izin, sakit, atau tidak tersedia. <strong>← Geser horizontal →</strong> untuk lihat semua tipe unit.</span>
+      </div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;">
+        <span><span class="dot dot-green"></span> Tersedia</span>
+        <span><span class="dot dot-orange"></span> On Unit / Bertugas</span>
+        <span><span class="dot dot-red"></span> Tidak Tersedia</span>
+        <span><span class="dot dot-gray"></span> Izin / Sakit</span>
+      </div>
+    </div>
+
+    <!-- Unit Type Columns -->
+    <div id="dmGrid" class="dm-grid"></div>
+
+    <!-- Catatan & Ringkasan -->
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px;">
+      <div class="card" style="padding:18px;background:#fff5f5;border-color:#fee2e2;">
+        <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;color:#7c2d2d;">
+          <span style="font-size:18px;">ℹ️</span>
+          <strong>Catatan</strong>
+        </div>
+        <ul style="margin:0;padding-left:20px;font-size:13px;color:#555;line-height:1.8;">
+          <li>Operator hanya dapat ditempatkan pada unit yang termasuk dalam kompetensinya.</li>
+          <li>Jika operator berstatus Izin / Sakit, unit akan ditandai sebagai Tidak Tersedia.</li>
+          <li>Setelah menyimpan penugasan, data akan digunakan untuk generate laporan.</li>
+        </ul>
+      </div>
+      <div class="card" style="padding:18px;">
+        <strong style="display:block;margin-bottom:14px;">Ringkasan Penugasan</strong>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;">
+          <div class="mini-stat" style="background:#f0fdf4;"><div class="mini-stat-icon" style="background:#dcfce7;color:#16a34a;">📋</div><div><div class="mini-stat-num" id="sumTotal">0</div><div class="mini-stat-lbl">Total Unit</div></div></div>
+          <div class="mini-stat" style="background:#eff6ff;"><div class="mini-stat-icon" style="background:#dbeafe;color:#2563eb;">✓</div><div><div class="mini-stat-num" id="sumTerisi">0</div><div class="mini-stat-lbl">Unit Terisi</div></div></div>
+          <div class="mini-stat" style="background:#fffbeb;"><div class="mini-stat-icon" style="background:#fef3c7;color:#d97706;">⚠</div><div><div class="mini-stat-num" id="sumKosong">0</div><div class="mini-stat-lbl">Unit Kosong</div></div></div>
+          <div class="mini-stat" style="background:#fef2f2;"><div class="mini-stat-icon" style="background:#fee2e2;color:#dc2626;">✕</div><div><div class="mini-stat-num" id="sumTidak">0</div><div class="mini-stat-lbl">Tidak Tersedia</div></div></div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script src="assets/db.js"></script>
+<script src="assets/logo.js"></script>
+<script src="assets/app.js"></script>
+<script>
+DB.init();
+App.init('daily');
+
+const UNIT_TYPES = [
+  {key:'SRT', label:'SANY SRT', icon:'🚛', match:['SRT','SANY SRT','Heavy Dump Truck']},
+  {key:'DT', label:'Dump Truck', icon:'🚚', match:['DT','Dump Truck']},
+  {key:'Excavator', label:'Excavator', icon:'🚜', match:['Excavator','PC2000','PC1250']},
+  {key:'Dozer', label:'Dozer', icon:'🚧', match:['Dozer']},
+  {key:'Grader', label:'Grader', icon:'🛻', match:['Grader']},
+  {key:'Wheel Loader', label:'Wheel Loader', icon:'🏗️', match:['Wheel Loader','WL']}
+];
+
+let assignments = DB.getDailyManpower() || {}; // { unitTypeKey: [{operatorId, status}] }
+if(!assignments || typeof assignments !== 'object') assignments = {};
+
+// Initialize filters
+function initFilters(){
+  const lokasi = DB.list('lokasi');
+  const fL = document.getElementById('fLokasi');
+  lokasi.forEach(l=> fL.innerHTML += `<option value="${l.nama}">${l.nama}</option>`);
+  
+  const gls = DB.list('groupLeaders');
+  const fG = document.getElementById('fGl');
+  gls.forEach(g=> fG.innerHTML += `<option value="${g.nama}">${g.nama}</option>`);
+}
+
+function getOperatorsForType(typeKey){
+  const type = UNIT_TYPES.find(t=>t.key===typeKey);
+  if(!type) return [];
+  return DB.list('operators').filter(op=>{
+    return op.units && op.units.some(u=> type.match.includes(u));
+  });
+}
+
+function getAssignedIds(typeKey){
+  const arr = assignments[typeKey] || [];
+  return arr.map(a=>a.operatorId);
+}
+
+function getStatus(typeKey, operatorId){
+  const arr = assignments[typeKey] || [];
+  const a = arr.find(x=> x.operatorId===operatorId);
+  return a ? a.status : 'Tersedia';
+}
+
+function setStatus(typeKey, operatorId, status){
+  if(!assignments[typeKey]) assignments[typeKey] = [];
+  const idx = assignments[typeKey].findIndex(x=> x.operatorId===operatorId);
+  if(idx>=0) assignments[typeKey][idx].status = status;
+  else assignments[typeKey].push({operatorId, status});
+}
+
+function removeFromUnit(typeKey, operatorId){
+  if(!assignments[typeKey]) return;
+  assignments[typeKey] = assignments[typeKey].filter(x=> x.operatorId !== operatorId);
+  render();
+}
+
+function statusBadge(status){
+  const map = {
+    'Tersedia':'badge-green',
+    'On Unit':'badge-orange',
+    'Tidak Tersedia':'badge-red',
+    'Izin':'badge-gray',
+    'Sakit':'badge-gray'
+  };
+  return `<span class="badge ${map[status]||'badge-gray'}">${status}</span>`;
+}
+
+function operatorCard(op, status, typeKey, onUnit){
+  const initials = op.nama.split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase();
+  const otherUnits = (op.units||[]).filter(u=>{
+    const t = UNIT_TYPES.find(t=>t.key===typeKey);
+    return !t || !t.match.includes(u);
+  });
+  return `
+    <div class="op-card ${onUnit?'op-on-unit':''}">
+      <div class="op-card-row">
+        <div class="op-avatar">${initials}</div>
+        <div style="flex:1;min-width:0;">
+          <div class="op-name">${op.nama}</div>
+          <div class="op-id">OP-${String(op.id).padStart(4,'0')}</div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:4px;margin-top:6px;justify-content:space-between;">
+        ${statusBadge(status)}
+        <div style="display:flex;gap:4px;">
+          ${onUnit ? `<button class="icon-btn-sm" title="Ganti operator" onclick="changeOperator('${typeKey}',${op.id})">⇄</button>` : `<button class="icon-btn-sm" title="Tugaskan ke unit" onclick="putOnUnit('${typeKey}',${op.id})">+</button>`}
+          <button class="icon-btn-sm icon-danger" title="Hapus" onclick="removeFromUnit('${typeKey}',${op.id})">×</button>
+        </div>
+      </div>
+      ${onUnit && otherUnits.length ? `<div class="op-card-foot"><span style="font-weight:600;width:100%;margin-bottom:2px;">Unit Lain:</span>${otherUnits.map(u=>`<span class="unit-tag ${unitTagClass(u)}">${unitLabel(u)}</span>`).join('')}</div>` : ''}
+    </div>
+  `;
+}
+
+function render(){
+  const grid = document.getElementById('dmGrid');
+  const search = (document.getElementById('fSearch').value||'').toLowerCase();
+  const fStatus = document.getElementById('fStatus').value;
+  
+  // ============================================
+  // SEARCH MODE: tampilkan hasil dalam 1 list rapi
+  // ============================================
+  if(search){
+    grid.style.display = 'none';
+    let resultsContainer = document.getElementById('dmSearchResults');
+    if(!resultsContainer){
+      resultsContainer = document.createElement('div');
+      resultsContainer.id = 'dmSearchResults';
+      grid.parentNode.insertBefore(resultsContainer, grid);
+    }
+    resultsContainer.style.display = 'block';
+    
+    // Cari semua operator yang match search di SEMUA tipe unit
+    const results = [];
+    const allOps = DB.list('operators');
+    
+    allOps.forEach(op=>{
+      const nameMatch = op.nama.toLowerCase().includes(search);
+      const unitMatch = (op.units||[]).some(u=> u.toLowerCase().includes(search));
+      if(!nameMatch && !unitMatch) return;
+      
+      // Cari di tipe unit mana saja operator ini ditugaskan
+      const inTypes = [];
+      UNIT_TYPES.forEach(type=>{
+        const arr = assignments[type.key]||[];
+        const a = arr.find(x=> x.operatorId === op.id);
+        if(a){
+          inTypes.push({type: type, status: a.status});
+        }
+      });
+      
+      // Filter status jika dipilih
+      if(fStatus){
+        if(inTypes.length === 0) return;
+        const matchStatus = inTypes.some(t=> t.status === fStatus);
+        if(!matchStatus) return;
+      }
+      
+      results.push({op, inTypes});
+    });
+    
+    if(results.length === 0){
+      resultsContainer.innerHTML = `
+        <div class="card" style="padding:40px;text-align:center;">
+          <div style="font-size:48px;margin-bottom:10px;">🔍</div>
+          <h3 style="margin:0 0 6px;color:#1f2937;">Operator tidak ditemukan</h3>
+          <p style="color:#6b7280;font-size:13px;margin:0;">Tidak ada operator dengan nama/unit "<strong>${search}</strong>"${fStatus?' dan status "<strong>'+fStatus+'</strong>"':''}.</p>
+          <button class="btn-outline" style="margin-top:14px;" onclick="resetFilter()">↺ Reset Filter</button>
+        </div>
+      `;
+    } else {
+      resultsContainer.innerHTML = `
+        <div class="card" style="padding:18px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h3 style="margin:0;font-size:16px;">🔍 Hasil Pencarian: "<span style="color:#dc2626;">${search}</span>"</h3>
+              <div style="font-size:12px;color:#6b7280;margin-top:4px;">Ditemukan <strong>${results.length}</strong> operator${fStatus?' dengan status <strong>'+fStatus+'</strong>':''}</div>
+            </div>
+            <button class="btn-outline" onclick="document.getElementById('fSearch').value='';render();">✕ Tutup Pencarian</button>
+          </div>
+          
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            ${results.map(r=> renderSearchResultCard(r)).join('')}
+          </div>
+        </div>
+      `;
+    }
+    
+    // Update summary tetap dijalankan
+    updateSummary();
+    return;
+  }
+  
+  // ============================================
+  // NORMAL MODE: tampilkan grid 6 kolom seperti biasa
+  // ============================================
+  const resultsContainer = document.getElementById('dmSearchResults');
+  if(resultsContainer) resultsContainer.style.display = 'none';
+  grid.style.display = '';
+  
+  grid.innerHTML = UNIT_TYPES.map(type=>{
+    const assigned = (assignments[type.key]||[]).filter(a=> a.status==='On Unit');
+    const allOps = getOperatorsForType(type.key);
+    const assignedIds = assigned.map(a=>a.operatorId);
+    const available = allOps.filter(o=> !assignedIds.includes(o.id));
+    
+    const matchStatus = (s)=> !fStatus || s===fStatus;
+    
+    const onUnitHtml = assigned.map(a=>{
+      const op = DB.get('operators', a.operatorId);
+      if(!op || !matchStatus(a.status)) return '';
+      return operatorCard(op, a.status, type.key, true);
+    }).join('') || '<div class="empty-mini">Belum ada operator on unit</div>';
+    
+    const tersediaHtml = available.map(op=>{
+      const status = getStatus(type.key, op.id);
+      if(!matchStatus(status==='On Unit'?'Tersedia':status) && fStatus && fStatus!=='Tersedia') return '';
+      return operatorCard(op, status==='On Unit'?'Tersedia':status, type.key, false);
+    }).join('') || '<div class="empty-mini">Tidak ada operator tersedia</div>';
+    
+    return `
+      <div class="dm-col">
+        <div class="dm-col-head">
+          <div class="dm-col-icon">${type.icon}</div>
+          <div>
+            <div class="dm-col-title">${type.label}</div>
+            <div class="dm-col-sub">${assigned.length} Unit</div>
+          </div>
+        </div>
+        <div class="dm-section-label">Operator On Unit</div>
+        <div class="dm-section">${onUnitHtml}</div>
+        <div class="dm-section-label">Operator Tersedia</div>
+        <div class="dm-section">${tersediaHtml}</div>
+        <button class="btn-outline btn-block" onclick="addOperatorPicker('${type.key}')">+ Tambahkan Operator</button>
+      </div>
+    `;
+  }).join('');
+  
+  updateSummary();
+}
+
+// Render satu card hasil pencarian dengan info lengkap
+function renderSearchResultCard({op, inTypes}){
+  const initials = op.nama.split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase();
+  const allUnits = (op.units||[]).map(u=>`<span class="unit-tag ${unitTagClass(u)}">${unitLabel(u)}</span>`).join(' ');
+  
+  // Build assignment info
+  let assignmentInfo;
+  if(inTypes.length === 0){
+    assignmentInfo = `
+      <div style="display:flex;align-items:center;gap:8px;padding:10px;background:#f9fafb;border-radius:8px;border-left:3px solid #9ca3af;">
+        <span style="font-size:18px;">⏸️</span>
+        <div>
+          <div style="font-weight:600;font-size:13px;color:#6b7280;">Belum Ditugaskan</div>
+          <div style="font-size:11px;color:#9ca3af;">Operator ini belum ada di kolom unit manapun</div>
+        </div>
+      </div>
+    `;
+  } else {
+    assignmentInfo = `
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <div style="font-size:11px;color:#6b7280;font-weight:600;text-transform:uppercase;letter-spacing:.4px;">📍 Ditemukan di ${inTypes.length} kolom unit:</div>
+        ${inTypes.map(t=>{
+          const statusColor = {
+            'On Unit':'#ea580c',
+            'Tersedia':'#16a34a',
+            'Tidak Tersedia':'#dc2626',
+            'Izin':'#9ca3af',
+            'Sakit':'#9ca3af'
+          }[t.status] || '#9ca3af';
+          const statusBg = {
+            'On Unit':'#fff7ed',
+            'Tersedia':'#f0fdf4',
+            'Tidak Tersedia':'#fef2f2',
+            'Izin':'#f9fafb',
+            'Sakit':'#f9fafb'
+          }[t.status] || '#f9fafb';
+          return `
+            <div style="display:flex;align-items:center;gap:10px;padding:10px;background:${statusBg};border-radius:8px;border-left:3px solid ${statusColor};">
+              <div style="font-size:20px;">${t.type.icon}</div>
+              <div style="flex:1;">
+                <div style="font-weight:600;font-size:13px;color:#1f2937;">${t.type.label}</div>
+                <div style="font-size:11px;color:#6b7280;">Status: <strong style="color:${statusColor};">${t.status}</strong></div>
+              </div>
+              <div style="display:flex;gap:6px;">
+                ${t.status === 'On Unit' 
+                  ? `<button class="btn-outline" style="font-size:11px;padding:4px 10px;" onclick="changeOperator('${t.type.key}',${op.id})">⇄ Ganti</button>` 
+                  : `<button class="btn-outline" style="font-size:11px;padding:4px 10px;background:#dc2626;color:white;border-color:#dc2626;" onclick="putOnUnit('${t.type.key}',${op.id});render();">↑ Set On Unit</button>`}
+                <button class="btn-outline" style="font-size:11px;padding:4px 10px;color:#dc2626;border-color:#fecaca;" onclick="removeFromUnit('${t.type.key}',${op.id})">✕ Hapus</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+  
+  return `
+    <div style="background:white;border:1px solid #e5e7eb;border-radius:10px;padding:14px;display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:start;">
+      <!-- Avatar & Nama -->
+      <div style="display:flex;flex-direction:column;align-items:center;gap:6px;min-width:120px;">
+        <div class="op-avatar" style="width:54px;height:54px;font-size:18px;">${initials}</div>
+        <div style="text-align:center;">
+          <div style="font-weight:700;font-size:14px;color:#1f2937;">${op.nama}</div>
+          <div style="font-size:11px;color:#9ca3af;font-family:monospace;">OP-${String(op.id).padStart(4,'0')}</div>
+        </div>
+        <div style="font-size:11px;color:#6b7280;text-align:center;">${op.jabatan}</div>
+        ${op.noHp ? `<div style="font-size:10px;color:#9ca3af;">${op.noHp}</div>` : ''}
+      </div>
+      
+      <!-- Info & Penempatan -->
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <!-- Kompetensi -->
+        <div>
+          <div style="font-size:11px;color:#6b7280;font-weight:600;text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px;">🎯 Kompetensi Unit (${(op.units||[]).length}):</div>
+          <div style="display:flex;flex-wrap:wrap;gap:4px;">${allUnits || '<span style="color:#9ca3af;font-size:11px;">Belum ada</span>'}</div>
+        </div>
+        
+        <!-- Penempatan -->
+        ${assignmentInfo}
+        
+        ${op.keterangan && op.keterangan !== '-' ? `<div style="font-size:11px;color:#6b7280;font-style:italic;border-top:1px dashed #e5e7eb;padding-top:8px;">📝 ${op.keterangan}</div>` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function updateSummary(){
+  let total=0, terisi=0, kosong=0, tidak=0;
+  UNIT_TYPES.forEach(t=>{
+    const arr = assignments[t.key]||[];
+    total += arr.length;
+    arr.forEach(a=>{
+      if(a.status==='On Unit') terisi++;
+      else if(a.status==='Tidak Tersedia' || a.status==='Izin' || a.status==='Sakit') tidak++;
+      else kosong++;
+    });
+  });
+  document.getElementById('sumTotal').textContent = total;
+  document.getElementById('sumTerisi').textContent = terisi;
+  document.getElementById('sumKosong').textContent = kosong;
+  document.getElementById('sumTidak').textContent = tidak;
+}
+
+function putOnUnit(typeKey, operatorId){
+  setStatus(typeKey, operatorId, 'On Unit');
+  render();
+  App.toast('Operator ditugaskan ke unit','success');
+}
+
+function changeOperator(typeKey, operatorId){
+  const op = DB.get('operators', operatorId);
+  const candidates = getOperatorsForType(typeKey).filter(x=> x.id!==operatorId);
+  Modal.show(`Ganti Operator - ${op.nama}`, `
+    <p style="margin-top:0;color:#666;">Pilih operator pengganti yang kompeten untuk unit ini, atau tandai status:</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+      <button class="btn-outline btn-sm" onclick="markStatus('${typeKey}',${operatorId},'Izin')">Tandai Izin</button>
+      <button class="btn-outline btn-sm" onclick="markStatus('${typeKey}',${operatorId},'Sakit')">Tandai Sakit</button>
+      <button class="btn-outline btn-sm" onclick="markStatus('${typeKey}',${operatorId},'Tidak Tersedia')">Tandai Tidak Tersedia</button>
+    </div>
+    <strong>Operator Pengganti:</strong>
+    <div style="max-height:300px;overflow:auto;margin-top:10px;display:flex;flex-direction:column;gap:8px;">
+      ${candidates.map(c=>`
+        <div class="op-pick" onclick="swapOperator('${typeKey}',${operatorId},${c.id})">
+          <div class="op-avatar">${c.nama.split(' ').map(x=>x[0]).slice(0,2).join('')}</div>
+          <div style="flex:1;">
+            <div style="font-weight:600;">${c.nama}</div>
+            <div style="font-size:12px;color:#666;">${(c.units||[]).map(u=>unitLabel(u)).join(', ')}</div>
+          </div>
+          <span class="badge badge-green">Tersedia</span>
+        </div>
+      `).join('') || '<div class="empty-mini">Tidak ada operator pengganti yang kompeten</div>'}
+    </div>
+  `);
+}
+
+function markStatus(typeKey, operatorId, status){
+  setStatus(typeKey, operatorId, status);
+  Modal.close();
+  App.toast(`Operator ditandai ${status}`,'success');
+  render();
+}
+
+function swapOperator(typeKey, oldId, newId){
+  // Remove old, add new on unit
+  setStatus(typeKey, oldId, 'Tersedia');
+  assignments[typeKey] = assignments[typeKey].filter(x=> x.operatorId!==oldId);
+  setStatus(typeKey, newId, 'On Unit');
+  Modal.close();
+  App.toast('Operator berhasil diganti','success');
+  render();
+}
+
+function addOperatorPicker(typeKey){
+  const type = UNIT_TYPES.find(t=>t.key===typeKey);
+  const assignedIds = (assignments[typeKey]||[]).map(a=>a.operatorId);
+  // Get all operators (admin can add anyone)
+  const allOps = DB.list('operators');
+  const compCount = allOps.filter(c=> (c.units||[]).some(u=> type.match.includes(u))).length;
+  const availableCount = allOps.length - assignedIds.length;
+  
+  Modal.show(`+ Tambahkan Operator ke ${type.label}`, `
+    <div style="background:#eff6ff;padding:10px 12px;border-radius:8px;border-left:3px solid #2563eb;margin-bottom:12px;font-size:12px;color:#1e40af;">
+      💡 <strong>Tidak ada batasan jumlah operator</strong> yang bisa ditambahkan. Anda bisa menambah operator sebanyak mungkin sesuai kebutuhan unit.
+      <div style="margin-top:6px;color:#6b7280;font-weight:normal;">📊 ${availableCount} operator tersedia · ${compCount} kompeten untuk ${type.label}</div>
+    </div>
+    
+    <input type="text" id="pickerSearch" placeholder="🔍 Cari nama operator..." style="margin-bottom:12px;width:100%;" oninput="filterPicker('${typeKey}')">
+    
+    <div style="display:flex;gap:6px;margin-bottom:10px;font-size:11px;">
+      <button onclick="filterPickerByComp('all')" id="fpkAll" style="background:#dc2626;color:white;border:none;padding:5px 10px;border-radius:6px;cursor:pointer;font-weight:600;">Semua (${allOps.length})</button>
+      <button onclick="filterPickerByComp('comp')" id="fpkComp" style="background:white;color:#16a34a;border:1px solid #16a34a;padding:5px 10px;border-radius:6px;cursor:pointer;font-weight:600;">Kompeten (${compCount})</button>
+      <button onclick="filterPickerByComp('nocomp')" id="fpkNoComp" style="background:white;color:#9ca3af;border:1px solid #d1d5db;padding:5px 10px;border-radius:6px;cursor:pointer;font-weight:600;">Tidak Kompeten</button>
+    </div>
+    
+    <div id="pickerList" style="max-height:60vh;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:4px;">
+      ${allOps.map(c=>{
+        const isComp = (c.units||[]).some(u=> type.match.includes(u));
+        const isAssigned = assignedIds.includes(c.id);
+        return `
+          <div class="op-pick ${isAssigned?'op-pick-disabled':''}" data-name="${c.nama.toLowerCase()}" data-comp="${isComp?'1':'0'}" ${isAssigned?'':`onclick="addOpToUnit('${typeKey}',${c.id})"`}>
+            <div class="op-avatar">${c.nama.split(' ').map(x=>x[0]).slice(0,2).join('')}</div>
+            <div style="flex:1;min-width:0;">
+              <div style="font-weight:600;">${c.nama}</div>
+              <div style="font-size:11px;color:#666;">Unit: ${(c.units||[]).map(u=>unitLabel(u)).join(', ') || '<span style="color:#9ca3af;">Belum ada</span>'}</div>
+            </div>
+            ${isComp?'<span class="badge badge-green">✓ Kompeten</span>':'<span class="badge badge-gray">Tidak Kompeten</span>'}
+            ${isAssigned?'<span class="badge badge-orange">Sudah ditambahkan</span>':''}
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `);
+}
+
+function filterPickerByComp(mode){
+  // Update button styles
+  ['fpkAll','fpkComp','fpkNoComp'].forEach(id=>{
+    const el = document.getElementById(id);
+    if(el){ el.style.background='white'; el.style.color = id==='fpkComp'?'#16a34a':id==='fpkNoComp'?'#9ca3af':'#dc2626'; el.style.borderColor = id==='fpkComp'?'#16a34a':id==='fpkNoComp'?'#d1d5db':'#dc2626'; el.style.border = '1px solid'; }
+  });
+  const activeId = mode==='all'?'fpkAll':mode==='comp'?'fpkComp':'fpkNoComp';
+  const activeColor = mode==='all'?'#dc2626':mode==='comp'?'#16a34a':'#9ca3af';
+  const ae = document.getElementById(activeId);
+  if(ae){ ae.style.background = activeColor; ae.style.color = 'white'; ae.style.border='none'; }
+  
+  document.querySelectorAll('#pickerList .op-pick').forEach(el=>{
+    const isComp = el.dataset.comp === '1';
+    let show = true;
+    if(mode === 'comp' && !isComp) show = false;
+    if(mode === 'nocomp' && isComp) show = false;
+    el.style.display = show ? '' : 'none';
+  });
+}
+
+function filterPicker(typeKey){
+  const q = document.getElementById('pickerSearch').value.toLowerCase();
+  document.querySelectorAll('#pickerList .op-pick').forEach(el=>{
+    el.style.display = el.dataset.name.includes(q)?'':'none';
+  });
+}
+
+function addOpToUnit(typeKey, operatorId){
+  setStatus(typeKey, operatorId, 'Tersedia');
+  Modal.close();
+  App.toast('Operator ditambahkan','success');
+  render();
+}
+
+function resetFilter(){
+  document.getElementById('fLokasi').value='';
+  document.getElementById('fGl').value='';
+  document.getElementById('fStatus').value='';
+  document.getElementById('fSearch').value='';
+  render();
+}
+
+function savePenugasan(){
+  DB.saveDailyManpower(assignments);
+  DB.addActivity('Daily Manpower disimpan', 'Oleh ' + (DB.currentUser()?.nama||'Admin'));
+  App.toast('Penugasan berhasil disimpan','success');
+}
+
+['fLokasi','fGl','fStatus','fSearch'].forEach(id=> document.getElementById(id).addEventListener('input', render));
+
+// Auto-seed initial assignments if empty (matches mockup)
+if(Object.keys(assignments).length===0){
+  assignments = {
+    'DT':[{operatorId:1,status:'On Unit'},{operatorId:11,status:'Tersedia'},{operatorId:12,status:'Tersedia'},{operatorId:13,status:'Tersedia'},{operatorId:14,status:'Tersedia'}],
+    'Excavator':[{operatorId:3,status:'On Unit'},{operatorId:15,status:'Tersedia'},{operatorId:16,status:'Tersedia'},{operatorId:17,status:'Tersedia'}],
+    'Dozer':[{operatorId:8,status:'On Unit'},{operatorId:18,status:'Tersedia'},{operatorId:19,status:'Tersedia'},{operatorId:20,status:'Tersedia'}],
+    'Grader':[{operatorId:21,status:'On Unit'},{operatorId:22,status:'Tersedia'},{operatorId:23,status:'Tersedia'}],
+    'Wheel Loader':[{operatorId:24,status:'On Unit'},{operatorId:25,status:'Tersedia'},{operatorId:26,status:'Tersedia'}],
+    'SRT':[{operatorId:7,status:'On Unit'},{operatorId:27,status:'Tersedia'},{operatorId:28,status:'Tersedia'},{operatorId:29,status:'Tersedia'}]
+  };
+}
+
+initFilters();
+render();
+</script>
+</body>
+</html>

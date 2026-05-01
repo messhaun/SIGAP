@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pengaturan - AMM SIGAP</title>
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<div id="shell" class="app">
+  <main class="main">
+    <header id="topbar" data-title="Pengaturan" data-sub="Konfigurasi aplikasi, profil, dan preferensi sistem"></header>
+
+    <div style="display:grid;grid-template-columns:240px 1fr;gap:18px;">
+      <!-- Side menu -->
+      <div class="card" style="padding:8px;height:fit-content;">
+        <a class="set-tab active" onclick="switchSet('profil',this)">👤 Profil Saya</a>
+        <a class="set-tab" onclick="switchSet('aplikasi',this)">⚙️ Aplikasi</a>
+        <a class="set-tab" onclick="switchSet('shift',this)">🕐 Konfigurasi Shift</a>
+        <a class="set-tab" onclick="switchSet('backup',this)">💾 Backup & Restore</a>
+        <a class="set-tab" onclick="switchSet('tentang',this)">ℹ️ Tentang</a>
+      </div>
+
+      <!-- Content -->
+      <div>
+        <!-- Profil -->
+        <div id="set-profil" class="set-panel">
+          <div class="card" style="padding:18px;">
+            <h3 style="margin:0 0 14px;">Profil Saya</h3>
+            <div style="display:flex;gap:18px;align-items:center;margin-bottom:18px;">
+              <div class="op-avatar" style="width:80px;height:80px;font-size:28px;" id="pAvatar">A</div>
+              <div>
+                <div id="pNama" style="font-size:18px;font-weight:700;">-</div>
+                <div id="pRole" style="color:#6b7280;">-</div>
+                <div id="pEmail" style="color:#6b7280;font-size:13px;margin-top:4px;">-</div>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+              <div class="form-group"><label>Nama Lengkap</label><input id="pfNama"></div>
+              <div class="form-group"><label>Email</label><input id="pfEmail" type="email"></div>
+              <div class="form-group"><label>No. HP</label><input id="pfNoHp"></div>
+              <div class="form-group"><label>Departemen</label><input id="pfDept"></div>
+            </div>
+            <h4 style="margin:18px 0 10px;border-top:1px solid #f3f4f6;padding-top:14px;">Ubah Password</h4>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+              <div class="form-group"><label>Password Lama</label><input id="pfOld" type="password"></div>
+              <div class="form-group"><label>Password Baru</label><input id="pfNew" type="password"></div>
+            </div>
+            <button class="btn-primary" onclick="saveProfil()">💾 Simpan Perubahan</button>
+          </div>
+        </div>
+
+        <!-- Aplikasi -->
+        <div id="set-aplikasi" class="set-panel" style="display:none;">
+          <div class="card" style="padding:18px;">
+            <h3 style="margin:0 0 14px;">Konfigurasi Aplikasi</h3>
+            <div class="form-group"><label>Nama Perusahaan</label><input id="cName" value="PT Antareja Mahada Makmur"></div>
+            <div class="form-group"><label>Departemen</label><input id="cDept" value="Departemen Produksi"></div>
+            <div class="form-group"><label>Lokasi Site</label><input id="cSite" value="Site Banko Tengah"></div>
+            <div class="form-group"><label>Logo (URL/Inisial)</label><input id="cLogo" value="AMM"></div>
+            <div class="form-group">
+              <label>Tema</label>
+              <select id="cTheme">
+                <option value="red">Mining Red (Default)</option>
+                <option value="blue">Corporate Blue</option>
+                <option value="green">Eco Green</option>
+              </select>
+            </div>
+            <button class="btn-primary" onclick="saveAplikasi()">💾 Simpan Konfigurasi</button>
+          </div>
+        </div>
+
+        <!-- Shift -->
+        <div id="set-shift" class="set-panel" style="display:none;">
+          <div class="card" style="padding:18px;">
+            <h3 style="margin:0 0 14px;">Konfigurasi Shift</h3>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;">
+              <div>
+                <h4 style="margin:0 0 10px;">Day Shift</h4>
+                <div class="form-group"><label>Jam Mulai</label><input type="time" id="sDayStart" value="07:00"></div>
+                <div class="form-group"><label>Jam Selesai</label><input type="time" id="sDayEnd" value="19:00"></div>
+              </div>
+              <div>
+                <h4 style="margin:0 0 10px;">Night Shift</h4>
+                <div class="form-group"><label>Jam Mulai</label><input type="time" id="sNightStart" value="19:00"></div>
+                <div class="form-group"><label>Jam Selesai</label><input type="time" id="sNightEnd" value="07:00"></div>
+              </div>
+            </div>
+            <div class="form-group"><label>Durasi Break (menit)</label><input type="number" id="sBreak" value="60"></div>
+            <button class="btn-primary" onclick="saveShift()">💾 Simpan Shift</button>
+          </div>
+        </div>
+
+        <!-- Backup -->
+        <div id="set-backup" class="set-panel" style="display:none;">
+          <div class="card" style="padding:18px;">
+            <h3 style="margin:0 0 14px;">Backup & Restore Data</h3>
+            <p style="color:#6b7280;">Data aplikasi disimpan di browser (localStorage). Lakukan backup berkala untuk menghindari kehilangan data.</p>
+            
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px;">
+              <div class="card" style="padding:18px;background:#f0fdf4;border-color:#bbf7d0;text-align:center;">
+                <div style="font-size:48px;">💾</div>
+                <h4 style="margin:10px 0;">Backup Data</h4>
+                <p style="font-size:12px;color:#6b7280;margin:0 0 14px;">Download seluruh data ke file JSON</p>
+                <button class="btn-primary btn-block" onclick="backupData()">⬇️ Download Backup</button>
+              </div>
+              <div class="card" style="padding:18px;background:#eff6ff;border-color:#bfdbfe;text-align:center;">
+                <div style="font-size:48px;">⬆️</div>
+                <h4 style="margin:10px 0;">Restore Data</h4>
+                <p style="font-size:12px;color:#6b7280;margin:0 0 14px;">Upload file backup untuk restore</p>
+                <input type="file" id="restoreFile" accept=".json" style="display:none;" onchange="restoreData(event)">
+                <button class="btn-outline btn-block" onclick="document.getElementById('restoreFile').click()">⬆️ Upload Backup</button>
+              </div>
+            </div>
+            
+            <div class="card" style="padding:14px;background:#fef2f2;border-color:#fecaca;margin-top:18px;">
+              <strong style="color:#991b1b;">⚠ Reset Aplikasi</strong>
+              <p style="font-size:12px;color:#7f1d1d;margin:6px 0 10px;">Menghapus semua data dan mengembalikan ke kondisi awal. Tindakan ini tidak dapat dibatalkan.</p>
+              <button class="btn-outline" style="border-color:#dc2626;color:#dc2626;" onclick="resetApp()">🗑️ Reset Semua Data</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tentang -->
+        <div id="set-tentang" class="set-panel" style="display:none;">
+          <div class="card" style="padding:18px;">
+            <h3 style="margin:0 0 14px;">Tentang AMM SIGAP</h3>
+            <div style="display:flex;gap:18px;align-items:center;margin-bottom:18px;">
+              <div style="width:80px;height:80px;border-radius:50%;background:linear-gradient(135deg,#dc2626,#991b1b);color:white;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;">AMM</div>
+              <div>
+                <h2 style="margin:0;color:#dc2626;">AMM SIGAP</h2>
+                <p style="margin:4px 0;color:#6b7280;">Sistem Informasi Gerak & Penugasan</p>
+                <small style="color:#9ca3af;">Versi 1.0.0</small>
+              </div>
+            </div>
+            <p>Aplikasi manajemen Manpower untuk Departemen Produksi PT Antareja Mahada Makmur. Memudahkan pengelolaan operator, group leader, fleet, dan penugasan harian.</p>
+            <div style="margin-top:18px;display:grid;grid-template-columns:repeat(2,1fr);gap:10px;">
+              <div class="mini-stat" style="background:#fff5f5;"><div class="mini-stat-icon" style="background:#fee2e2;color:#dc2626;">📦</div><div><div class="mini-stat-num">v1.0.0</div><div class="mini-stat-lbl">Versi</div></div></div>
+              <div class="mini-stat" style="background:#fff5f5;"><div class="mini-stat-icon" style="background:#fee2e2;color:#dc2626;">🏢</div><div><div class="mini-stat-num">PT AMM</div><div class="mini-stat-lbl">Perusahaan</div></div></div>
+              <div class="mini-stat" style="background:#fff5f5;"><div class="mini-stat-icon" style="background:#fee2e2;color:#dc2626;">📅</div><div><div class="mini-stat-num">2026</div><div class="mini-stat-lbl">Tahun Rilis</div></div></div>
+              <div class="mini-stat" style="background:#fff5f5;"><div class="mini-stat-icon" style="background:#fee2e2;color:#dc2626;">⚙️</div><div><div class="mini-stat-num">Web App</div><div class="mini-stat-lbl">Platform</div></div></div>
+            </div>
+            <div style="margin-top:18px;padding-top:14px;border-top:1px solid #f3f4f6;font-size:12px;color:#9ca3af;text-align:center;">
+              © 2026 PT Antareja Mahada Makmur. All rights reserved.
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script src="assets/db.js"></script>
+<script src="assets/logo.js"></script>
+<script src="assets/app.js"></script>
+<script>
+DB.init();
+App.init('pengaturan');
+
+const cu = DB.currentUser();
+if(cu){
+  document.getElementById('pAvatar').textContent = cu.avatar || cu.nama[0];
+  document.getElementById('pNama').textContent = cu.nama;
+  document.getElementById('pRole').textContent = cu.role + ' · ' + (cu.jabatan||'-');
+  document.getElementById('pEmail').textContent = cu.email;
+  document.getElementById('pfNama').value = cu.nama;
+  document.getElementById('pfEmail').value = cu.email;
+  document.getElementById('pfNoHp').value = cu.noHp||'';
+  document.getElementById('pfDept').value = cu.dept||'';
+}
+
+function switchSet(name, el){
+  document.querySelectorAll('.set-tab').forEach(x=> x.classList.remove('active'));
+  el.classList.add('active');
+  document.querySelectorAll('.set-panel').forEach(p=> p.style.display='none');
+  document.getElementById('set-'+name).style.display='block';
+}
+
+function saveProfil(){
+  if(!cu) return;
+  const oldPw = document.getElementById('pfOld').value;
+  const newPw = document.getElementById('pfNew').value;
+  const data = {
+    nama: document.getElementById('pfNama').value,
+    email: document.getElementById('pfEmail').value,
+    noHp: document.getElementById('pfNoHp').value,
+    dept: document.getElementById('pfDept').value
+  };
+  if(oldPw || newPw){
+    if(oldPw !== cu.password) return App.toast('Password lama salah','error');
+    if(newPw.length < 6) return App.toast('Password baru minimal 6 karakter','error');
+    data.password = newPw;
+  }
+  DB.update('users', cu.id, data);
+  DB.setCurrentUser({...cu, ...data});
+  DB.addActivity('Profil di-update', cu.nama);
+  App.toast('Profil berhasil disimpan','success');
+  setTimeout(()=>location.reload(), 800);
+}
+
+function saveAplikasi(){
+  const cfg = {
+    name: document.getElementById('cName').value,
+    dept: document.getElementById('cDept').value,
+    site: document.getElementById('cSite').value,
+    logo: document.getElementById('cLogo').value,
+    theme: document.getElementById('cTheme').value
+  };
+  localStorage.setItem('amm_app_config', JSON.stringify(cfg));
+  DB.addActivity('Konfigurasi aplikasi diubah', '');
+  App.toast('Konfigurasi disimpan','success');
+}
+
+function saveShift(){
+  const cfg = {
+    dayStart: document.getElementById('sDayStart').value,
+    dayEnd: document.getElementById('sDayEnd').value,
+    nightStart: document.getElementById('sNightStart').value,
+    nightEnd: document.getElementById('sNightEnd').value,
+    breakMin: document.getElementById('sBreak').value
+  };
+  localStorage.setItem('amm_shift_config', JSON.stringify(cfg));
+  DB.addActivity('Konfigurasi shift diubah', '');
+  App.toast('Konfigurasi shift disimpan','success');
+}
+
+function backupData(){
+  const data = localStorage.getItem('amm_sigap_v1');
+  const blob = new Blob([data], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `amm-sigap-backup-${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  App.toast('Backup berhasil di-download','success');
+}
+
+function restoreData(ev){
+  const file = ev.target.files[0];
+  if(!file) return;
+  App.confirm('Restore akan menimpa data saat ini. Lanjutkan?', ()=>{
+    const reader = new FileReader();
+    reader.onload = e=>{
+      try {
+        JSON.parse(e.target.result);
+        localStorage.setItem('amm_sigap_v1', e.target.result);
+        App.toast('Data berhasil di-restore','success');
+        setTimeout(()=> location.reload(), 1000);
+      } catch(err){
+        App.toast('File backup tidak valid','error');
+      }
+    };
+    reader.readAsText(file);
+  });
+}
+
+function resetApp(){
+  App.confirm('YAKIN ingin reset semua data? Tindakan ini tidak dapat dibatalkan!', ()=>{
+    App.confirm('Konfirmasi sekali lagi - SEMUA DATA AKAN HILANG.', ()=>{
+      localStorage.removeItem('amm_sigap_v1');
+      localStorage.removeItem('amm_app_config');
+      localStorage.removeItem('amm_shift_config');
+      App.toast('Aplikasi di-reset, mengarahkan ke login...','success');
+      setTimeout(()=> location.href='index.html', 1200);
+    });
+  });
+}
+</script>
+</body>
+</html>

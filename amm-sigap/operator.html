@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Operator - AMM SIGAP</title>
+<link rel="stylesheet" href="assets/styles.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+<div id="shell" class="app">
+  <main class="main">
+    <header id="topbar" class="topbar" data-title="Operator" data-sub="Kelola data operator"></header>
+    <div class="content">
+      <div>
+        <div class="card">
+          <div class="flex-between mb-16">
+            <h3>Daftar Operator</h3>
+          </div>
+          <div class="search-bar">
+            <input id="searchOp" placeholder="🔍 Cari nama atau jabatan..." oninput="renderOps()">
+            <select id="filterJabatan" onchange="renderOps()">
+              <option value="">Semua Jabatan</option>
+              <option>Operator</option>
+              <option>Senior Operator</option>
+            </select>
+            <select id="filterUnit" onchange="renderOps()">
+              <option value="">Semua Unit</option>
+              <option>DT</option><option>PC2000</option><option>PC1250</option>
+              <option>Dozer</option><option>SRT</option><option>Wheel Loader</option><option>Grader</option>
+            </select>
+            <button class="btn btn-outline" onclick="downloadTemplateOp()" title="Download template Excel">📥 Template</button>
+            <button class="btn btn-outline" style="border-color:#16a34a;color:#16a34a;" onclick="openImportOp()" title="Import dari Excel">📤 Import Excel</button>
+            <button class="btn btn-primary" onclick="newOp()">+ Tambah Operator</button>
+          </div>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>No</th><th>Nama</th><th>Jabatan</th><th>No. HP</th><th>Unit yang Dikuasai</th><th>Keterangan</th><th>Aksi</th></tr></thead>
+              <tbody id="opTbody"></tbody>
+            </table>
+          </div>
+          <div class="pagination" id="opPag"></div>
+        </div>
+
+        <div class="info-block mt-16">
+          <h4>👥 Informasi</h4>
+          <ul>
+            <li>Operator dapat memiliki lebih dari 1 unit yang dikuasai.</li>
+            <li>Unit yang dipilih akan digunakan sebagai referensi saat penempatan ke fleet.</li>
+            <li>Pastikan data operator selalu diperbarui sesuai dengan skill dan sertifikasi terbaru.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="assets/db.js"></script>
+<script src="assets/logo.js"></script>
+<script src="assets/app.js"></script>
+<script>
+App.init('operator');
+
+const UNIT_OPTIONS = [
+  {v:'DT', l:'DT (Dump Truck)', ic:'🚛'},
+  {v:'PC2000', l:'PC2000', ic:'🚜'},
+  {v:'PC1250', l:'PC1250', ic:'🚜'},
+  {v:'SRT', l:'SRT', ic:'🚒'},
+  {v:'Dozer', l:'Dozer', ic:'🚜'},
+  {v:'Wheel Loader', l:'WL (Wheel Loader)', ic:'🚛'},
+  {v:'Grader', l:'Grader', ic:'🚜'},
+  {v:'Excavator', l:'Excavator', ic:'🚜'},
+  {v:'Lainnya', l:'Lainnya', ic:'🔧'}
+];
+
+function renderUnitChecks(selected=[]){
+  const html = UNIT_OPTIONS.map(u=>`
+    <label class="unit-check ${selected.includes(u.v)?'checked':''}" onclick="this.classList.toggle('checked')">
+      <input type="checkbox" value="${u.v}" ${selected.includes(u.v)?'checked':''}>
+      <span>${u.ic}</span> <span>${u.l}</span>
+    </label>
+  `).join('');
+  document.getElementById('unitChecks').innerHTML = html;
+}
+
+let page=1, perPage=10;
+
+function renderOps(){
+  const ops = DB.list('operators');
+  const q = document.getElementById('searchOp').value.toLowerCase();
+  const fj = document.getElementById('filterJabatan').value;
+  const fu = document.getElementById('filterUnit').value;
+  let filtered = ops.filter(o=>{
+    if(q && !(o.nama.toLowerCase().includes(q) || (o.jabatan||'').toLowerCase().includes(q))) return false;
+    if(fj && o.jabatan!==fj) return false;
+    if(fu && !o.units.includes(fu)) return false;
+    return true;
+  });
+  const totalPages = Math.max(1,Math.ceil(filtered.length/perPage));
+  if(page>totalPages) page=1;
+  const slice = filtered.slice((page-1)*perPage, page*perPage);
+  document.getElementById('opTbody').innerHTML = slice.map((o,i)=>`
+    <tr>
+      <td>${(page-1)*perPage+i+1}</td>
+      <td><strong>${o.nama}</strong></td>
+      <td>${o.jabatan}</td>
+      <td>${o.noHp}</td>
+      <td>${o.units.map(u=>`<span class="tag ${unitTagClass(u)}" style="margin-right:4px;">${unitLabel(u)}</span>`).join('')}</td>
+      <td>${o.keterangan||'-'}</td>
+      <td>
+        <button class="btn-icon edit" onclick="editOp(${o.id})">✏️</button>
+        <button class="btn-icon delete" onclick="delOp(${o.id})">🗑️</button>
+      </td>
+    </tr>
+  `).join('') || '<tr><td colspan="7" class="empty">Tidak ada data</td></tr>';
+
+  // pagination
+  let pag = '<button onclick="goPage('+(page-1)+')" '+(page<=1?'disabled':'')+'>←</button>';
+  for(let i=1;i<=Math.min(totalPages,5);i++) pag += `<button class="${page===i?'active':''}" onclick="goPage(${i})">${i}</button>`;
+  if(totalPages>5) pag += `<button>...</button><button class="${page===totalPages?'active':''}" onclick="goPage(${totalPages})">${totalPages}</button>`;
+  pag += '<button onclick="goPage('+(page+1)+')" '+(page>=totalPages?'disabled':'')+'>→</button>';
+  document.getElementById('opPag').innerHTML = pag;
+
+  document.querySelector('.flex-between h3').textContent = `Daftar Operator`;
+  // info bar at bottom of card
+  const info = document.querySelector('.pagination').previousElementSibling;
+  if(info && !info.dataset.hasInfo){
+    const div=document.createElement('div');
+    div.style='margin-top:14px;font-size:12px;color:#6b7280;';
+    div.textContent = `Menampilkan ${(page-1)*perPage+1} - ${Math.min(page*perPage,filtered.length)} dari ${filtered.length} data`;
+    div.id='opInfo';
+  }
+  let opInfo = document.getElementById('opInfo');
+  if(!opInfo){
+    opInfo=document.createElement('div');
+    opInfo.id='opInfo';
+    opInfo.style='font-size:12px;color:#6b7280;display:inline-block;';
+    document.getElementById('opPag').parentElement.insertBefore(opInfo, document.getElementById('opPag'));
+  }
+  opInfo.textContent = `Menampilkan ${filtered.length>0?(page-1)*perPage+1:0} - ${Math.min(page*perPage,filtered.length)} dari ${filtered.length} data`;
+}
+
+function goPage(p){ page=p; renderOps(); }
+
+function newOp(){
+  openOpFormSlide('Tambah Operator Baru', null);
+}
+function resetForm(){ closeOpFormSlide(); }
+
+function editOp(id){
+  const o = DB.get('operators', id);
+  if(!o) return;
+  openOpFormSlide(`Edit Operator: ${o.nama}`, o);
+}
+
+function openOpFormSlide(title, op){
+  // Create slide overlay
+  let overlay = document.getElementById('opSlideOverlay');
+  if(!overlay){
+    overlay = document.createElement('div');
+    overlay.id = 'opSlideOverlay';
+    overlay.className = 'slide-overlay';
+    overlay.innerHTML = `<div class="slide-backdrop" onclick="closeOpFormSlide()"></div><div class="slide-panel" id="opSlidePanel"></div>`;
+    document.body.appendChild(overlay);
+  }
+  
+  const isEdit = op !== null;
+  const headerColor = isEdit ? '#dc2626' : '#16a34a';
+  const headerBg = isEdit ? '#fff5f5' : '#f0fdf4';
+  
+  document.getElementById('opSlidePanel').innerHTML = `
+    <div class="slide-header" style="background:${headerBg};border-bottom:3px solid ${headerColor};">
+      <div style="display:flex;align-items:center;gap:12px;">
+        ${isEdit ? `
+          <div class="op-avatar" style="width:44px;height:44px;font-size:14px;">${op.nama.split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase()}</div>
+          <div>
+            <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.5px;font-weight:600;">✏️ Mode Edit</div>
+            <div style="font-weight:700;font-size:16px;color:#1f2937;">${op.nama}</div>
+            <div style="font-size:11px;color:#9ca3af;font-family:monospace;">OP-${String(op.id).padStart(4,'0')}</div>
+          </div>
+        ` : `
+          <div style="width:44px;height:44px;background:${headerColor};color:white;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;">+</div>
+          <div>
+            <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.5px;font-weight:600;">✨ Mode Baru</div>
+            <div style="font-weight:700;font-size:16px;color:#1f2937;">Tambah Operator Baru</div>
+          </div>
+        `}
+      </div>
+      <button onclick="closeOpFormSlide()" style="background:white;border:1px solid #e5e7eb;width:32px;height:32px;border-radius:50%;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center;color:#6b7280;" title="Tutup (Esc)">✕</button>
+    </div>
+    
+    <div class="slide-body">
+      <input type="hidden" id="fId" value="${isEdit?op.id:''}">
+      
+      <div class="form-group">
+        <label>Nama Lengkap <span class="req">*</span></label>
+        <input id="fNama" placeholder="Contoh: Budi Setiawan" value="${isEdit?op.nama.replace(/"/g,'&quot;'):''}" autofocus>
+      </div>
+      
+      <div class="form-group">
+        <label>Jabatan <span class="req">*</span></label>
+        <select id="fJabatan">
+          <option value="">Pilih Jabatan</option>
+          <option ${isEdit&&op.jabatan==='Operator'?'selected':''}>Operator</option>
+          <option ${isEdit&&op.jabatan==='Senior Operator'?'selected':''}>Senior Operator</option>
+          <option ${isEdit&&op.jabatan==='Foreman'?'selected':''}>Foreman</option>
+        </select>
+      </div>
+      
+      <div class="form-group">
+        <label>No. HP <span class="req">*</span></label>
+        <input id="fHp" placeholder="Contoh: +62 812-3456-7890" value="${isEdit?(op.noHp||''):''}">
+      </div>
+      
+      <div class="form-group">
+        <label>Unit yang Dikuasai <span class="req">*</span></label>
+        <small style="color:#6b7280;display:block;margin-bottom:6px;">Pilih semua unit yang dapat dioperasikan oleh operator ini.</small>
+        <div class="unit-checks" id="unitChecks"></div>
+      </div>
+      
+      <div class="form-group">
+        <label>Keterangan</label>
+        <textarea id="fKet" placeholder="Contoh: New Hire, Skill Up, Rotasi, dll (opsional)">${isEdit?(op.keterangan||''):''}</textarea>
+      </div>
+      
+      ${isEdit ? `
+        <div style="background:#fef3c7;padding:10px 12px;border-radius:8px;border-left:3px solid #f59e0b;font-size:12px;color:#92400e;margin-top:14px;">
+          ⚠️ <strong>Perhatian:</strong> Anda sedang mengedit data <strong>${op.nama}</strong>. Pastikan tidak salah orang sebelum menyimpan.
+        </div>
+      ` : ''}
+    </div>
+    
+    <div class="slide-footer">
+      <button class="btn btn-outline" onclick="closeOpFormSlide()">Batal</button>
+      <button class="btn btn-primary" onclick="saveOp()" style="background:${headerColor};border-color:${headerColor};">
+        ${isEdit ? '💾 Simpan Perubahan' : '✅ Tambahkan Operator'}
+      </button>
+    </div>
+  `;
+  
+  // Render unit checkboxes
+  renderUnitChecks(isEdit ? (op.units||[]) : []);
+  
+  // Animate in
+  setTimeout(()=> overlay.classList.add('show'), 10);
+  
+  // Bind ESC to close
+  document.addEventListener('keydown', escCloseSlide);
+}
+
+function closeOpFormSlide(){
+  const overlay = document.getElementById('opSlideOverlay');
+  if(overlay){
+    overlay.classList.remove('show');
+    setTimeout(()=> { 
+      if(overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); 
+    }, 300);
+  }
+  document.removeEventListener('keydown', escCloseSlide);
+}
+
+function escCloseSlide(e){
+  if(e.key === 'Escape') closeOpFormSlide();
+}
+
+function saveOp(){
+  const id = document.getElementById('fId').value;
+  const nama = document.getElementById('fNama').value.trim();
+  const jabatan = document.getElementById('fJabatan').value;
+  const noHp = document.getElementById('fHp').value.trim();
+  const keterangan = document.getElementById('fKet').value.trim();
+  const units = Array.from(document.querySelectorAll('#unitChecks input:checked')).map(x=>x.value);
+  if(!nama || !jabatan || !noHp || units.length===0){ App.toast('Lengkapi semua data wajib','error'); return; }
+  if(id){
+    DB.update('operators', id, {nama, jabatan, noHp, keterangan, units});
+    DB.addActivity(`Operator ${nama} diperbarui`);
+    App.toast(`✅ Data ${nama} berhasil diperbarui`,'success');
+  }else{
+    DB.add('operators', {nama, jabatan, noHp, keterangan, units});
+    DB.addActivity(`Operator baru ${nama} ditambahkan`);
+    App.toast(`✅ ${nama} berhasil ditambahkan`,'success');
+  }
+  closeOpFormSlide();
+  renderOps();
+}
+
+function delOp(id){
+  const o = DB.get('operators', id);
+  if(!o) return;
+  if(window.confirm(`⚠️ Yakin hapus operator "${o.nama}"?\n\nTindakan ini tidak dapat dibatalkan.`)){
+    DB.remove('operators', id);
+    DB.addActivity(`Operator ${o.nama} dihapus`);
+    App.toast(`Operator ${o.nama} dihapus`,'success');
+    renderOps();
+  }
+}
+
+renderOps();
+
+/* ================================================
+   IMPORT EXCEL FEATURE
+   ================================================ */
+
+const VALID_UNITS = ['DT','PC2000','PC1250','SRT','Dozer','Wheel Loader','Grader','Excavator','Lainnya'];
+
+function downloadTemplateOp(){
+  const wb = XLSX.utils.book_new();
+  const data = [
+    ['Nama Lengkap', 'Jabatan', 'No HP', 'Unit yang Dikuasai', 'Keterangan'],
+    ['Budi Setiawan', 'Operator', '+62 812-3456-7890', 'DT, PC2000', 'Operator senior'],
+    ['Andi Wijaya', 'Senior Operator', '+62 813-1234-5678', 'Excavator, Dozer', '-'],
+    ['Sari Lestari', 'Operator', '+62 822-9876-5432', 'SRT', 'New hire'],
+    ['', '', '', '', ''],
+    ['', '', '', '', ''],
+    ['', '', '', '', ''],
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(data);
+  ws['!cols'] = [{wch:25},{wch:18},{wch:20},{wch:30},{wch:25},{wch:5},{wch:60}];
+  const note = [
+    [],
+    ['PETUNJUK PENGISIAN:'],
+    ['1. Kolom "Nama Lengkap" WAJIB diisi'],
+    ['2. Jabatan: Operator / Senior Operator'],
+    ['3. No HP: format bebas'],
+    ['4. Unit: pisah koma. Valid: '+VALID_UNITS.join(', ')],
+    ['5. Operator dapat punya 1+ unit'],
+    ['6. Baris kosong otomatis di-skip'],
+    ['7. JANGAN ubah nama kolom baris pertama'],
+  ];
+  XLSX.utils.sheet_add_aoa(ws, note, {origin:'G1'});
+  XLSX.utils.book_append_sheet(wb, ws, 'Operator');
+  XLSX.writeFile(wb, 'template-operator-amm-sigap.xlsx');
+  App.toast('Template Excel berhasil di-download','success');
+}
+
+function openImportOp(){
+  Modal.show('📤 Import Operator dari Excel', `
+    <div style="background:#fff5f5;padding:12px;border-radius:8px;border:1px solid #fee2e2;margin-bottom:14px;font-size:13px;color:#7c2d2d;">
+      <strong>💡 Tips:</strong> Untuk hasil terbaik, gunakan template yang sudah disediakan. 
+      <a onclick="downloadTemplateOp();return false;" style="color:#dc2626;font-weight:600;cursor:pointer;text-decoration:underline;">📥 Download Template</a>
+    </div>
+    <div class="form-group">
+      <label>Pilih File Excel (.xlsx atau .xls)</label>
+      <input type="file" id="excelFileOp" accept=".xlsx,.xls" onchange="previewExcelOp(event)" style="padding:8px;border:2px dashed #dc2626;border-radius:8px;width:100%;background:#fff5f5;cursor:pointer;">
+    </div>
+    <div id="excelPreviewOp"></div>
+  `, `<button class="btn btn-outline" onclick="Modal.close()">Batal</button>`);
+}
+
+let importedOpData = [];
+
+function previewExcelOp(event){
+  const file = event.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e){
+    try {
+      const data = new Uint8Array(e.target.result);
+      const wb = XLSX.read(data, {type:'array'});
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, {header:1, defval:''});
+      if(rows.length < 2){
+        document.getElementById('excelPreviewOp').innerHTML = `<div style="background:#fef2f2;padding:12px;border-radius:8px;color:#dc2626;">❌ File kosong atau tidak ada data</div>`;
+        return;
+      }
+      const dataRows = rows.slice(1);
+      const valid = [];
+      const errors = [];
+      const existingNames = DB.list('operators').map(o=>o.nama.toLowerCase());
+      
+      dataRows.forEach((row, idx)=>{
+        const lineNo = idx + 2;
+        const nama = (row[0]||'').toString().trim();
+        const jabatan = (row[1]||'Operator').toString().trim() || 'Operator';
+        const noHp = (row[2]||'').toString().trim();
+        const unitsRaw = (row[3]||'').toString().trim();
+        const keterangan = (row[4]||'-').toString().trim() || '-';
+        if(!nama && !noHp && !unitsRaw) return;
+        if(!nama){ errors.push(`Baris ${lineNo}: Nama kosong`); return; }
+        const units = unitsRaw ? unitsRaw.split(',').map(u=>u.trim()).filter(u=>u) : [];
+        const invalidUnits = units.filter(u=> !VALID_UNITS.some(v=> v.toLowerCase()===u.toLowerCase()));
+        if(units.length === 0){ errors.push(`Baris ${lineNo} (${nama}): Unit kosong`); return; }
+        if(invalidUnits.length > 0){ errors.push(`Baris ${lineNo} (${nama}): Unit tidak valid → ${invalidUnits.join(', ')}`); return; }
+        const normalizedUnits = units.map(u=> VALID_UNITS.find(v=> v.toLowerCase()===u.toLowerCase()));
+        const isDup = existingNames.includes(nama.toLowerCase());
+        valid.push({nama, jabatan, noHp, units: normalizedUnits, keterangan, isDup});
+      });
+      
+      importedOpData = valid;
+      const dupCount = valid.filter(v=>v.isDup).length;
+      let html = `
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0;">
+          <div style="background:#dcfce7;padding:10px;border-radius:8px;text-align:center;"><div style="font-size:24px;font-weight:700;color:#16a34a;">${valid.length}</div><div style="font-size:11px;color:#15803d;">Data Valid</div></div>
+          <div style="background:#fef3c7;padding:10px;border-radius:8px;text-align:center;"><div style="font-size:24px;font-weight:700;color:#d97706;">${dupCount}</div><div style="font-size:11px;color:#92400e;">Duplikat</div></div>
+          <div style="background:#fee2e2;padding:10px;border-radius:8px;text-align:center;"><div style="font-size:24px;font-weight:700;color:#dc2626;">${errors.length}</div><div style="font-size:11px;color:#991b1b;">Error</div></div>
+        </div>
+      `;
+      if(errors.length > 0){
+        html += `<details style="background:#fef2f2;padding:10px;border-radius:8px;margin-bottom:14px;"><summary style="cursor:pointer;color:#dc2626;font-weight:600;font-size:13px;">⚠️ Lihat ${errors.length} error</summary><ul style="margin:8px 0 0;padding-left:20px;font-size:12px;color:#7f1d1d;">${errors.slice(0,20).map(e=>`<li>${e}</li>`).join('')}${errors.length>20?`<li>... dan ${errors.length-20} error lain</li>`:''}</ul></details>`;
+      }
+      if(valid.length > 0){
+        html += `
+          <strong style="display:block;margin-bottom:8px;font-size:13px;">Preview Data (${valid.length} baris):</strong>
+          <div style="max-height:280px;overflow-y:auto;border:1px solid #e5e7eb;border-radius:8px;">
+            <table style="width:100%;font-size:12px;border-collapse:collapse;">
+              <thead style="position:sticky;top:0;background:#f9fafb;"><tr><th style="padding:6px;text-align:left;">Nama</th><th style="padding:6px;text-align:left;">Jabatan</th><th style="padding:6px;text-align:left;">Unit</th><th style="padding:6px;text-align:center;">Status</th></tr></thead>
+              <tbody>
+                ${valid.map(v=>`<tr style="border-top:1px solid #f3f4f6;${v.isDup?'background:#fffbeb;':''}"><td style="padding:6px;font-weight:600;">${v.nama}</td><td style="padding:6px;">${v.jabatan}</td><td style="padding:6px;">${v.units.map(u=>`<span class="unit-tag ${unitTagClass(u)}">${unitLabel(u)}</span>`).join(' ')}</td><td style="padding:6px;text-align:center;">${v.isDup?'<span style="color:#d97706;font-size:11px;">⚠ Duplikat</span>':'<span style="color:#16a34a;font-size:11px;">✓ Baru</span>'}</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div style="margin-top:14px;padding:12px;background:#eff6ff;border-radius:8px;border:1px solid #bfdbfe;">
+            <strong style="color:#1e40af;display:block;margin-bottom:8px;font-size:13px;">Pilih Mode Import:</strong>
+            <label style="display:flex;align-items:flex-start;gap:8px;padding:8px;cursor:pointer;border-radius:6px;"><input type="radio" name="importMode" value="add" checked style="margin-top:3px;"><div><div style="font-weight:600;font-size:13px;">➕ Tambah Baru (Recommended)</div><div style="font-size:11px;color:#6b7280;">Data lama tetap, data baru ditambahkan. Duplikat di-skip.</div></div></label>
+            <label style="display:flex;align-items:flex-start;gap:8px;padding:8px;cursor:pointer;border-radius:6px;"><input type="radio" name="importMode" value="update" style="margin-top:3px;"><div><div style="font-weight:600;font-size:13px;">🔄 Update + Tambah</div><div style="font-size:11px;color:#6b7280;">Data lama dengan nama sama akan di-update.</div></div></label>
+            <label style="display:flex;align-items:flex-start;gap:8px;padding:8px;cursor:pointer;border-radius:6px;"><input type="radio" name="importMode" value="replace" style="margin-top:3px;"><div><div style="font-weight:600;font-size:13px;color:#dc2626;">⚠️ Ganti Semua (Hati-hati!)</div><div style="font-size:11px;color:#6b7280;">Semua data lama dihapus, diganti data Excel.</div></div></label>
+          </div>
+          <button class="btn-primary btn-block" style="margin-top:14px;background:#16a34a;color:white;border:none;padding:10px;border-radius:8px;cursor:pointer;font-weight:600;font-size:14px;" onclick="confirmImportOp()">✅ Import ${valid.length} Operator</button>
+        `;
+      }
+      document.getElementById('excelPreviewOp').innerHTML = html;
+    } catch(err){
+      document.getElementById('excelPreviewOp').innerHTML = `<div style="background:#fef2f2;padding:12px;border-radius:8px;color:#dc2626;">❌ Gagal membaca file: ${err.message}<br><br>Pastikan file adalah Excel (.xlsx/.xls) yang valid.</div>`;
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function confirmImportOp(){
+  if(importedOpData.length === 0) return App.toast('Tidak ada data untuk diimport','error');
+  const mode = document.querySelector('input[name="importMode"]:checked').value;
+  const modeLabel = {'add':'Tambah Baru','update':'Update + Tambah','replace':'Ganti Semua'}[mode];
+  if(mode === 'replace'){
+    if(!confirm(`⚠️ PERINGATAN: Mode "Ganti Semua" akan menghapus SEMUA ${DB.list('operators').length} operator yang ada dan menggantinya dengan ${importedOpData.length} data dari Excel.\n\nLanjutkan?`)) return;
+  }
+  let added = 0, updated = 0, skipped = 0;
+  if(mode === 'replace'){
+    const data = DB.load();
+    data.operators = [];
+    DB.save(data);
+    importedOpData.forEach(op=>{ DB.add('operators', {nama:op.nama,jabatan:op.jabatan,noHp:op.noHp,units:op.units,keterangan:op.keterangan}); added++; });
+  } else {
+    importedOpData.forEach(op=>{
+      const existing = DB.list('operators').find(o=> o.nama.toLowerCase() === op.nama.toLowerCase());
+      if(existing){
+        if(mode === 'update'){
+          DB.update('operators', existing.id, {jabatan:op.jabatan,noHp:op.noHp,units:op.units,keterangan:op.keterangan});
+          updated++;
+        } else { skipped++; }
+      } else {
+        DB.add('operators', {nama:op.nama,jabatan:op.jabatan,noHp:op.noHp,units:op.units,keterangan:op.keterangan});
+        added++;
+      }
+    });
+  }
+  DB.addActivity(`Import Operator: ${added} baru, ${updated} update, ${skipped} skip (${modeLabel})`);
+  Modal.close();
+  importedOpData = [];
+  App.toast(`✅ Berhasil! ${added} ditambahkan, ${updated} diupdate${skipped>0?', '+skipped+' di-skip':''}`,'success');
+  renderOps();
+}
+</script>
+</body>
+</html>

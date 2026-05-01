@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Lokasi / PIT - AMM SIGAP</title>
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<div id="shell" class="app">
+  <main class="main">
+    <header id="topbar" class="topbar" data-title="Lokasi / PIT" data-sub="Kelola data lokasi / PIT yang tersedia"></header>
+    <div class="content">
+      <div>
+        <div class="card">
+          <div class="flex-between mb-16">
+            <h3>Daftar Lokasi / PIT</h3>
+            <button class="btn btn-primary" onclick="newLk()">+ Tambah Lokasi / PIT</button>
+          </div>
+          <div class="search-bar">
+            <input id="searchLk" placeholder="🔍 Cari nama lokasi / PIT..." oninput="renderLk()">
+          </div>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>No.</th><th>Nama Lokasi / PIT</th><th>Jumlah Unit Aktif</th><th>Status</th><th>Aksi</th></tr></thead>
+              <tbody id="lkTbody"></tbody>
+            </table>
+          </div>
+          <div class="text-gray f-12 mt-12" id="lkInfo"></div>
+        </div>
+
+        <div class="info-block mt-16">
+          <h4>📍 Informasi</h4>
+          <ul>
+            <li>Nama lokasi / PIT akan digunakan pada proses penempatan unit, fleet, dan manpower.</li>
+            <li>Lokasi yang dinonaktifkan tidak akan muncul di pilihan saat menambahkan unit atau fleet baru.</li>
+            <li>Pastikan jumlah unit aktif diperbarui sesuai dengan kondisi terbaru di lapangan.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="assets/db.js"></script>
+<script src="assets/logo.js"></script>
+<script src="assets/app.js"></script>
+<script>
+App.init('lokasi');
+
+function renderLk(){
+  const all = DB.list('lokasi');
+  const q = document.getElementById('searchLk').value.toLowerCase();
+  const f = all.filter(l=>!q || l.nama.toLowerCase().includes(q));
+  document.getElementById('lkTbody').innerHTML = f.map((l,i)=>`
+    <tr>
+      <td>${i+1}</td>
+      <td style="font-weight:600;">${l.nama}</td>
+      <td>${l.jumlahUnit} Unit</td>
+      <td><span class="tag ${l.status==='Aktif'?'tag-green':'tag-gray'}">${l.status}</span></td>
+      <td>
+        <button class="btn-icon edit" onclick="editLk(${l.id})">✏️</button>
+        <button class="btn-icon delete" onclick="delLk(${l.id})">🗑️</button>
+      </td>
+    </tr>
+  `).join('') || '<tr><td colspan="5" class="empty">Tidak ada data</td></tr>';
+  document.getElementById('lkInfo').textContent = `Menampilkan 1 - ${f.length} dari ${f.length} data`;
+}
+
+function newLk(){
+  openLkFormSlide(null);
+}
+function resetLk(){ closeLkFormSlide(); }
+
+function editLk(id){
+  const l = DB.get('lokasi', id);
+  if(!l) return;
+  openLkFormSlide(l);
+}
+
+function openLkFormSlide(lk){
+  let overlay = document.getElementById('lkSlideOverlay');
+  if(!overlay){
+    overlay = document.createElement('div');
+    overlay.id = 'lkSlideOverlay';
+    overlay.className = 'slide-overlay';
+    overlay.innerHTML = `<div class="slide-backdrop" onclick="closeLkFormSlide()"></div><div class="slide-panel" id="lkSlidePanel"></div>`;
+    document.body.appendChild(overlay);
+  }
+  
+  const isEdit = lk !== null;
+  const headerColor = isEdit ? '#dc2626' : '#16a34a';
+  const headerBg = isEdit ? '#fff5f5' : '#f0fdf4';
+  
+  document.getElementById('lkSlidePanel').innerHTML = `
+    <div class="slide-header" style="background:${headerBg};border-bottom:3px solid ${headerColor};">
+      <div style="display:flex;align-items:center;gap:12px;">
+        ${isEdit ? `
+          <div style="width:44px;height:44px;background:#dc2626;color:white;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:22px;">📍</div>
+          <div>
+            <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.5px;font-weight:600;">✏️ Mode Edit</div>
+            <div style="font-weight:700;font-size:16px;color:#1f2937;">${lk.nama}</div>
+            <div style="font-size:11px;color:#9ca3af;">${lk.jumlahUnit} Unit · ${lk.status}</div>
+          </div>
+        ` : `
+          <div style="width:44px;height:44px;background:${headerColor};color:white;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;">+</div>
+          <div>
+            <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.5px;font-weight:600;">✨ Mode Baru</div>
+            <div style="font-weight:700;font-size:16px;color:#1f2937;">Tambah Lokasi / PIT Baru</div>
+          </div>
+        `}
+      </div>
+      <button onclick="closeLkFormSlide()" style="background:white;border:1px solid #e5e7eb;width:32px;height:32px;border-radius:50%;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center;color:#6b7280;" title="Tutup (Esc)">✕</button>
+    </div>
+    
+    <div class="slide-body">
+      <input type="hidden" id="lkId" value="${isEdit?lk.id:''}">
+      
+      <div class="form-group">
+        <label>Nama Lokasi / PIT <span class="req">*</span></label>
+        <input id="lkNama" placeholder="Contoh: PIT 6, DISPOSAL XYZ, dll" value="${isEdit?lk.nama:''}" autofocus>
+        <small style="color:#6b7280;display:block;margin-top:4px;">Gunakan format yang konsisten: PIT 3, PIT 4, DISPOSAL RL50, dll.</small>
+      </div>
+      
+      <div class="form-group">
+        <label>Jumlah Unit Aktif</label>
+        <input id="lkUnit" type="number" placeholder="0" min="0" value="${isEdit?(lk.jumlahUnit||0):0}">
+        <small style="color:#6b7280;display:block;margin-top:4px;">Estimasi jumlah unit yang akan beroperasi di lokasi ini.</small>
+      </div>
+      
+      <div class="form-group">
+        <label>Status</label>
+        <select id="lkStatus">
+          <option ${isEdit&&lk.status==='Aktif'?'selected':''}>Aktif</option>
+          <option ${isEdit&&lk.status==='Non Aktif'?'selected':''}>Non Aktif</option>
+        </select>
+        <small style="color:#6b7280;display:block;margin-top:4px;">Lokasi non-aktif tidak akan muncul di pilihan penempatan unit/fleet.</small>
+      </div>
+      
+      <div style="background:#fee2e2;border-radius:8px;padding:12px 14px;margin-top:14px;">
+        <strong style="color:#dc2626;font-size:13px;">ℹ️ Informasi</strong>
+        <div style="font-size:12px;color:#7f1d1d;margin-top:4px;">Nama lokasi / PIT akan digunakan pada proses penempatan unit, fleet, dan manpower di seluruh aplikasi.</div>
+      </div>
+      
+      ${isEdit ? `
+        <div style="background:#fef3c7;padding:10px 12px;border-radius:8px;border-left:3px solid #f59e0b;font-size:12px;color:#92400e;margin-top:14px;">
+          ⚠️ <strong>Perhatian:</strong> Anda sedang mengedit lokasi <strong>${lk.nama}</strong>. Mengubah nama akan mempengaruhi unit, fleet, dan manpower yang sudah terhubung dengan lokasi ini.
+        </div>
+      ` : ''}
+    </div>
+    
+    <div class="slide-footer">
+      <button class="btn btn-outline" onclick="closeLkFormSlide()">Batal</button>
+      <button class="btn btn-primary" onclick="saveLk()" style="background:${headerColor};border-color:${headerColor};">
+        ${isEdit ? '💾 Simpan Perubahan' : '✅ Tambahkan Lokasi'}
+      </button>
+    </div>
+  `;
+  
+  setTimeout(()=> overlay.classList.add('show'), 10);
+  document.addEventListener('keydown', escCloseLkSlide);
+}
+
+function closeLkFormSlide(){
+  const overlay = document.getElementById('lkSlideOverlay');
+  if(overlay){
+    overlay.classList.remove('show');
+    setTimeout(()=> { 
+      if(overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); 
+    }, 300);
+  }
+  document.removeEventListener('keydown', escCloseLkSlide);
+}
+
+function escCloseLkSlide(e){
+  if(e.key === 'Escape') closeLkFormSlide();
+}
+
+function saveLk(){
+  const id = document.getElementById('lkId').value;
+  const data = {
+    nama: document.getElementById('lkNama').value.trim(),
+    jumlahUnit: parseInt(document.getElementById('lkUnit').value)||0,
+    status: document.getElementById('lkStatus').value
+  };
+  if(!data.nama){ App.toast('Nama Lokasi / PIT wajib diisi','error'); return; }
+  
+  // Cek duplikat (kecuali edit pada nama yang sama)
+  const existing = DB.list('lokasi').find(l=> l.nama.toLowerCase() === data.nama.toLowerCase() && String(l.id) !== String(id));
+  if(existing){
+    App.toast(`Nama "${data.nama}" sudah ada di daftar. Gunakan nama lain.`,'error');
+    return;
+  }
+  
+  if(id){ 
+    DB.update('lokasi', id, data); 
+    DB.addActivity(`Lokasi ${data.nama} diperbarui`); 
+    App.toast(`✅ Lokasi ${data.nama} berhasil diperbarui`,'success'); 
+  } else { 
+    DB.add('lokasi', data); 
+    DB.addActivity(`Lokasi ${data.nama} ditambahkan`); 
+    App.toast(`✅ Lokasi ${data.nama} berhasil ditambahkan`,'success'); 
+  }
+  closeLkFormSlide(); 
+  renderLk();
+}
+
+function delLk(id){
+  const l = DB.get('lokasi', id);
+  if(!l) return;
+  
+  // Cek apakah ada unit/fleet yang masih pakai lokasi ini
+  const usedByUnits = DB.list('units').filter(u=> u.lokasi === l.nama);
+  const fleets = DB.getFleets ? DB.getFleets() : [];
+  const usedByFleets = fleets.filter(f=> f.pit === l.nama);
+  
+  let warningMsg = `⚠️ Yakin hapus lokasi "${l.nama}"?\n\n`;
+  if(usedByUnits.length > 0 || usedByFleets.length > 0){
+    warningMsg += `❗ PERINGATAN: Lokasi ini masih digunakan oleh:\n`;
+    if(usedByUnits.length > 0) warningMsg += `   • ${usedByUnits.length} unit\n`;
+    if(usedByFleets.length > 0) warningMsg += `   • ${usedByFleets.length} fleet\n`;
+    warningMsg += `\nMenghapus lokasi ini bisa menyebabkan data unit/fleet tidak konsisten.\n\n`;
+  }
+  warningMsg += `Tindakan ini tidak dapat dibatalkan.`;
+  
+  if(window.confirm(warningMsg)){
+    DB.remove('lokasi', id);
+    DB.addActivity(`Lokasi ${l.nama} dihapus`);
+    renderLk(); 
+    App.toast(`Lokasi ${l.nama} dihapus`,'success');
+  }
+}
+
+renderLk();
+</script>
+</body>
+</html>

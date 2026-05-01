@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>AMM SIGAP - Login</title>
+<link rel="stylesheet" href="assets/styles.css">
+<script src="assets/logo.js"></script>
+</head>
+<body class="login-body">
+<div class="login-wrapper">
+  <div class="login-left">
+    <div class="login-brand">
+      <img id="logoBgLeft" alt="AMM SIGAP" class="login-logo-img" />
+    </div>
+    <div class="login-features">
+      <div class="lf"><div class="lf-icon">👥</div><div>Manpower<br>Management</div></div>
+      <div class="lf"><div class="lf-icon">🚚</div><div>Fleet<br>Management</div></div>
+      <div class="lf"><div class="lf-icon">📋</div><div>Daily<br>Manpower</div></div>
+      <div class="lf"><div class="lf-icon">📊</div><div>Laporan<br>Terintegrasi</div></div>
+    </div>
+    <div class="login-footer">© 2026 Muhammad Ridzky Adjanka. All rights reserved.</div>
+  </div>
+  <div class="login-right">
+    <div class="login-card">
+      <h2 style="margin-bottom:14px;">Selamat Datang di</h2>
+      <div class="login-card-logo">
+        <img id="logoCard" alt="AMM SIGAP" />
+      </div>
+      <div class="divider-red"></div>
+      <form id="loginForm">
+        <label>Username</label>
+        <div class="input-wrap"><span class="ic">👤</span><input type="text" id="username" placeholder="Masukkan username Anda" required></div>
+        <label>Password</label>
+        <div class="input-wrap"><span class="ic">🔒</span><input type="password" id="password" placeholder="Masukkan password Anda" required>
+          <span class="eye" onclick="togglePass()">👁</span>
+        </div>
+        <div class="login-row">
+          <label class="cb"><input type="checkbox"> Ingat saya</label>
+          <a href="#" class="forgot">Lupa Password?</a>
+        </div>
+        <button type="submit" class="btn-login">Masuk</button>
+        <div id="loginErr" class="login-err"></div>
+      </form>
+      <div class="login-company">
+        <strong>Muhammad Ridzky Adjanka</strong>
+        <small>Sistem Informasi Gerak dan Penugasan</small>
+      </div>
+      <div class="login-hint">
+        <small>Demo: <b>admin</b> / <b>admin123</b> &nbsp;|&nbsp; <b>gl</b> / <b>gl123</b></small>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="assets/db.js"></script>
+<script>
+// Set logo dari variabel global (embedded base64)
+(function(){
+  const logoSrc = window.SIGAP_LOGO_DATA || 'assets/img/sigap-logo.png';
+  const left = document.getElementById('logoBgLeft');
+  const card = document.getElementById('logoCard');
+  if(left) left.src = logoSrc;
+  if(card) card.src = logoSrc;
+  
+  // Fallback if both fail
+  [left, card].forEach(img=>{
+    if(!img) return;
+    img.onerror = function(){
+      this.style.display='none';
+      const isLeft = this.id === 'logoBgLeft';
+      this.parentNode.innerHTML = isLeft 
+        ? `<div style="text-align:center;color:white;">
+             <div style="font-size:48px;font-weight:900;color:#dc2626;letter-spacing:3px;">AMM</div>
+             <div style="font-size:72px;font-weight:900;letter-spacing:4px;">SIGAP</div>
+             <div style="font-size:14px;opacity:.7;letter-spacing:3px;margin-top:10px;">SISTEM INFORMASI</div>
+             <div style="font-size:12px;opacity:.6;letter-spacing:2px;margin-top:4px;">— GERAK & PENUGASAN —</div>
+           </div>`
+        : `<div style="text-align:center;">
+             <div style="font-size:38px;font-weight:900;letter-spacing:3px;">
+               <span style="color:#1a1a1a;">AMM</span> <span style="color:#dc2626;">SIGAP</span>
+             </div>
+             <div style="font-size:11px;color:#6b7280;letter-spacing:2px;margin-top:4px;">SISTEM INFORMASI GERAK & PENUGASAN</div>
+           </div>`;
+    };
+  });
+})();
+
+function togglePass(){
+  const p=document.getElementById('password');
+  p.type=p.type==='password'?'text':'password';
+}
+document.getElementById('loginForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const u=document.getElementById('username').value.trim();
+  const p=document.getElementById('password').value.trim();
+  DB.init();
+  const user=DB.login(u,p);
+  if(user){
+    sessionStorage.setItem('currentUser',JSON.stringify(user));
+    window.location.href='dashboard.html';
+  }else{
+    document.getElementById('loginErr').textContent='Username atau password salah!';
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Setting Fleet - AMM SIGAP</title>
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<div id="shell" class="app">
+  <main class="main">
+    <header id="topbar" class="topbar" data-title="Setting Fleet" data-sub="Kelola penempatan unit ke fleet per PIT"></header>
+    <div class="content">
+      <div class="tabs">
+        <div class="tab active">Manajemen Fleet</div>
+        <div style="margin-left:auto;display:flex;gap:8px;">
+          <button class="btn btn-outline" onclick="resetFleet()">↻ Reset</button>
+          <button class="btn btn-primary" onclick="saveFleet()">Simpan Perubahan</button>
+        </div>
+      </div>
+
+      <!-- PIT selector -->
+      <div class="card mb-16">
+        <h3>Pilih PIT untuk Menambahkan Unit</h3>
+        <div class="pit-selector mt-12" id="pitSel"></div>
+      </div>
+
+      <div class="fleet-board">
+        <!-- Daftar unit di PIT -->
+        <div class="unit-list">
+          <h3 id="unitListTitle">Daftar Unit di PIT 3</h3>
+          <div class="search-bar mt-12">
+            <input id="searchUnit" placeholder="🔍 Cari unit..." oninput="renderUnitList()">
+            <select id="filterTipe" onchange="renderUnitList()">
+              <option value="">Semua Tipe</option>
+              <option>DT</option><option>PC2000</option><option>PC1250</option>
+              <option>Dozer</option><option>SRT</option><option>Wheel Loader</option><option>Grader</option>
+            </select>
+            <button class="btn btn-primary" id="addUnitBtn" onclick="addUnitToPit()">+ Tambahkan Unit ke PIT</button>
+          </div>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>No</th><th>Unit / ID</th><th>Tipe</th><th>Status</th><th>Aksi</th></tr></thead>
+              <tbody id="unitListBody"></tbody>
+            </table>
+          </div>
+          <div class="text-gray f-12 mt-12" id="unitListInfo"></div>
+        </div>
+
+        <!-- Fleet kanban -->
+        <div>
+          <div class="card">
+            <div class="flex-between mb-16">
+              <h3 id="fleetTitle">Fleet di PIT 3</h3>
+              <div style="display:flex;gap:8px;">
+                <button class="btn btn-primary" onclick="newFleet()">+ Tambah Fleet</button>
+                <button class="btn btn-outline" onclick="quickAction()">⚙️ Aksi Cepat ▼</button>
+              </div>
+            </div>
+            <div class="fleet-grid" id="fleetGrid"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Unplaced units -->
+      <div class="unplaced-zone mt-16">
+        <div class="head"><strong>Unit Belum Ditempatkan di Fleet</strong> <span class="hint">Drag & drop unit ke fleet di atas untuk menempatkan</span></div>
+        <div class="unplaced-grid" id="unplacedUnits"></div>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="assets/db.js"></script>
+<script src="assets/logo.js"></script>
+<script src="assets/app.js"></script>
+<script>
+App.init('fleet');
+
+let activePit = 'PIT 3';
+
+function loadPits(){
+  const pits = ['PIT 3','PIT 4','PIT 5','EMIRATES'];
+  const fleets = DB.getFleets();
+  let html = '';
+  pits.forEach(p=>{
+    const cnt = fleets.filter(f=>f.pit===p).length;
+    const cu = DB.list('units').filter(u=>u.lokasi===p).length;
+    html += `<div class="pit-card ${activePit===p?'active':''}" onclick="setPit('${p}')">
+      <span class="icon">📍</span>
+      <div><strong>${p}</strong><div class="num" style="font-size:11px;color:#6b7280;">${cu} Unit</div></div>
+    </div>`;
+  });
+  html += `<div class="pit-card" style="border-style:dashed;cursor:pointer;" onclick="addPitNew()"><span>+</span> Tambah PIT</div>`;
+  document.getElementById('pitSel').innerHTML = html;
+}
+
+function addPitNew(){
+  Modal.show('Tambah PIT Baru', `<div class="form-group"><label>Nama PIT</label><input id="newP"></div>`,
+    `<button class="btn btn-outline" onclick="Modal.close()">Batal</button>
+     <button class="btn btn-primary" onclick="confirmNewPit()">Tambah</button>`);
+}
+function confirmNewPit(){
+  const n = document.getElementById('newP').value.trim();
+  if(!n) return App.toast('Wajib','error');
+  DB.add('lokasi',{nama:n,jumlahUnit:0,status:'Aktif'});
+  Modal.close(); loadPits();
+}
+
+function setPit(p){
+  activePit = p;
+  document.getElementById('unitListTitle').textContent = 'Daftar Unit di '+p;
+  document.getElementById('fleetTitle').textContent = 'Fleet di '+p;
+  document.getElementById('addUnitBtn').textContent = `+ Tambahkan Unit ke ${p}`;
+  loadPits();
+  renderUnitList();
+  renderFleets();
+}
+
+function renderUnitList(){
+  const all = DB.list('units').filter(u=>u.lokasi===activePit);
+  const q = document.getElementById('searchUnit').value.toLowerCase();
+  const ft = document.getElementById('filterTipe').value;
+  const fleets = DB.getFleets();
+  const inFleet = (uId)=> fleets.find(f=>{
+    const all = [f.kapten?.unitId, ...(f.members||[]).map(m=>m.unitId)];
+    return all.includes(uId);
+  });
+  const f = all.filter(u=>{
+    if(q && !u.unitId.toLowerCase().includes(q) && !u.nama.toLowerCase().includes(q)) return false;
+    if(ft && u.tipe !== ft) return false;
+    return true;
+  });
+  document.getElementById('unitListBody').innerHTML = f.map((u,i)=>{
+    const fl = inFleet(u.unitId);
+    let status, aksi;
+    if(u.status==='Maintenance'){
+      status='<span class="tag tag-orange">Maintenance</span>';
+      aksi='<a style="color:#dc2626;cursor:pointer;" onclick="App.toast(&quot;Detail maintenance&quot;)">Detail</a>';
+    } else if(fl){
+      status=`<span class="tag tag-blue">Di Fleet ${fl.id}</span>`;
+      aksi=`<a style="color:#dc2626;cursor:pointer;" onclick="viewFleet('${fl.id}')">Lihat Fleet</a>`;
+    } else {
+      status='<span class="tag tag-green">Tersedia</span>';
+      aksi=`<a style="color:#dc2626;cursor:pointer;font-weight:600;" onclick="addUnitToFleetPicker('${u.unitId}')">+ Tambah ke Fleet</a>`;
+    }
+    return `<tr><td>${i+1}</td><td>${u.unitId}</td><td><span class="tag ${unitTagClass(u.tipe)}">${unitLabel(u.tipe)}</span></td><td>${status}</td><td>${aksi}</td></tr>`;
+  }).join('') || '<tr><td colspan="5" class="empty">Tidak ada unit</td></tr>';
+  document.getElementById('unitListInfo').textContent = `Menampilkan semua ${f.length} unit`;
+}
+
+function renderFleets(){
+  const fleets = DB.getFleets(activePit);
+  const colors = ['','b-blue','b-yellow','b-green','b-purple','b-orange'];
+  document.getElementById('fleetGrid').innerHTML = fleets.map((f,idx)=>`
+    <div class="fleet-card ${colors[idx%6]}" data-fleetid="${f.id}" ondragover="event.preventDefault();this.style.background='#fef2f2';" ondragleave="this.style.background='';" ondrop="dropToFleet(event,'${f.id}')">
+      <div class="head">
+        <div class="id">${f.id} <span class="edit" onclick="editFleetName('${f.id}')">✏️</span></div>
+        <span class="count">${1+(f.members?.length||0)} Unit</span>
+      </div>
+      <div class="members">
+        ${f.kapten?`
+          <div class="member"><span class="num">1</span>
+            <div class="info"><div class="id">${f.kapten.unitId}</div><div class="nm">${f.kapten.nama}</div></div>
+            <span class="kapten-tag">⭐ Kapten</span>
+          </div>
+        `:''}
+        ${(f.members||[]).map((m,i)=>`
+          <div class="member"><span class="num">${i+2}</span>
+            <div class="info"><div class="id">${m.unitId}</div><div class="nm">${m.nama}</div></div>
+            <span style="cursor:pointer;color:#9ca3af;" onclick="removeMember('${f.id}',${i})">✕</span>
+          </div>
+        `).join('')}
+      </div>
+      <div class="footer">
+        <span class="detail" onclick="viewFleet('${f.id}')">⊙ Lihat Detail</span>
+        <span class="btn-icon delete" onclick="deleteFleet('${f.id}')">🗑️</span>
+      </div>
+    </div>
+  `).join('') || '<div class="empty">Belum ada fleet di PIT ini. Klik "+ Tambah Fleet" untuk memulai.</div>';
+
+  // Unplaced
+  const allUnits = DB.list('units').filter(u=>u.lokasi===activePit && u.status==='Aktif');
+  const fleetData = DB.getFleets();
+  const placed = new Set();
+  fleetData.forEach(f=>{
+    if(f.kapten) placed.add(f.kapten.unitId);
+    (f.members||[]).forEach(m=>placed.add(m.unitId));
+  });
+  const unplaced = allUnits.filter(u=>!placed.has(u.unitId));
+  document.getElementById('unplacedUnits').innerHTML = unplaced.map(u=>`
+    <div class="unplaced-item" draggable="true" ondragstart="dragUnit(event,'${u.unitId}')">
+      <div><div class="id">${u.unitId}</div><div style="font-size:10px;color:#6b7280;">${unitLabel(u.tipe)}</div></div>
+      <span class="grip">⋮⋮</span>
+    </div>
+  `).join('') || '<div class="empty" style="grid-column:1/-1;">Semua unit sudah ditempatkan di fleet</div>';
+}
+
+let dragUnitId = null;
+function dragUnit(e, id){ dragUnitId = id; }
+function dropToFleet(e, fleetId){
+  e.preventDefault();
+  e.target.closest('.fleet-card').style.background='';
+  if(!dragUnitId) return;
+  addUnitToFleet(fleetId, dragUnitId);
+  dragUnitId = null;
+}
+
+function addUnitToFleet(fleetId, unitId){
+  const fleets = DB.getFleets();
+  const f = fleets.find(x=>x.id===fleetId);
+  const u = DB.list('units').find(x=>x.unitId===unitId);
+  if(!f || !u) return;
+  if(!f.members) f.members=[];
+  f.members.push({id:Date.now(), unitId:u.unitId, nama:u.nama});
+  DB.saveFleets(fleets);
+  DB.addActivity(`Unit ${unitId} ditambahkan ke Fleet ${fleetId}`);
+  renderFleets();
+  renderUnitList();
+  App.toast('Unit ditambahkan ke fleet');
+}
+
+function addUnitToFleetPicker(unitId){
+  const fleets = DB.getFleets(activePit);
+  if(fleets.length===0){
+    App.toast('Buat fleet dulu','error'); return;
+  }
+  Modal.show('Pilih Fleet untuk Unit '+unitId,`
+    <div class="form-group"><label>Fleet</label>
+      <select id="pickFleet">${fleets.map(f=>`<option value="${f.id}">${f.id}</option>`).join('')}</select>
+    </div>
+  `,`<button class="btn btn-outline" onclick="Modal.close()">Batal</button>
+     <button class="btn btn-primary" onclick="confirmAddToFleet('${unitId}')">Tambahkan</button>`);
+}
+
+function confirmAddToFleet(unitId){
+  const fid = document.getElementById('pickFleet').value;
+  Modal.close();
+  addUnitToFleet(fid, unitId);
+}
+
+function removeMember(fleetId, idx){
+  const fleets = DB.getFleets();
+  const f = fleets.find(x=>x.id===fleetId);
+  f.members.splice(idx,1);
+  DB.saveFleets(fleets);
+  renderFleets(); renderUnitList();
+  App.toast('Unit dihapus dari fleet');
+}
+
+function newFleet(){
+  Modal.show('Tambah Fleet Baru',`
+    <div class="form-group"><label>ID Fleet <span class="req">*</span></label><input id="nfId" placeholder="Contoh: E5530"></div>
+    <div class="form-group"><label>PIT</label>
+      <select id="nfPit">
+        ${['PIT 3','PIT 4','PIT 5','EMIRATES'].map(p=>`<option ${p===activePit?'selected':''}>${p}</option>`).join('')}
+      </select>
+    </div>
+  `,`<button class="btn btn-outline" onclick="Modal.close()">Batal</button>
+     <button class="btn btn-primary" onclick="confirmNewFleet()">Tambah Fleet</button>`);
+}
+
+function confirmNewFleet(){
+  const id = document.getElementById('nfId').value.trim();
+  const pit = document.getElementById('nfPit').value;
+  if(!id) return App.toast('ID wajib','error');
+  const fleets = DB.getFleets();
+  if(fleets.find(f=>f.id===id)) return App.toast('ID sudah ada','error');
+  fleets.push({id, pit, kapten:null, members:[]});
+  DB.saveFleets(fleets);
+  DB.addActivity(`Fleet ${id} ditambahkan di ${pit}`);
+  Modal.close(); renderFleets(); App.toast('Fleet ditambahkan');
+}
+
+function editFleetName(id){
+  Modal.show('Rename Fleet',`<div class="form-group"><label>ID Fleet Baru</label><input id="rnId" value="${id}"></div>`,
+    `<button class="btn btn-outline" onclick="Modal.close()">Batal</button>
+     <button class="btn btn-primary" onclick="confirmRename('${id}')">Update</button>`);
+}
+function confirmRename(oldId){
+  const ni = document.getElementById('rnId').value.trim();
+  if(!ni) return;
+  const fleets = DB.getFleets();
+  const f = fleets.find(x=>x.id===oldId);
+  if(f){ f.id=ni; DB.saveFleets(fleets); }
+  Modal.close(); renderFleets(); App.toast('Fleet diperbarui');
+}
+
+function deleteFleet(id){
+  App.confirm('Yakin hapus fleet '+id+'?', ()=>{
+    DB.removeFleet(id);
+    DB.addActivity(`Fleet ${id} dihapus`);
+    renderFleets(); renderUnitList();
+    App.toast('Fleet dihapus');
+  });
+}
+
+function viewFleet(id){
+  const f = DB.getFleets().find(x=>x.id===id);
+  if(!f) return;
+  Modal.show('Detail Fleet '+id, `
+    <div style="font-size:13px;">
+      <div style="margin-bottom:10px;"><strong>PIT:</strong> ${f.pit}</div>
+      <div style="margin-bottom:10px;"><strong>Total Unit:</strong> ${1+(f.members?.length||0)}</div>
+      <div style="margin-bottom:6px;"><strong>Kapten:</strong></div>
+      ${f.kapten?`<div style="background:#fef3c7;padding:8px;border-radius:6px;margin-bottom:10px;">⭐ ${f.kapten.unitId} - ${f.kapten.nama}</div>`:'<div class="empty">Belum ada kapten</div>'}
+      <div style="margin-bottom:6px;"><strong>Anggota:</strong></div>
+      ${(f.members||[]).map(m=>`<div style="background:#f9fafb;padding:6px 10px;border-radius:6px;margin-bottom:4px;">${m.unitId} - ${m.nama}</div>`).join('') || '<div class="empty">Belum ada anggota</div>'}
+    </div>
+  `);
+}
+
+function addUnitToPit(){
+  const allUnits = DB.list('units');
+  const opts = allUnits.filter(u=>u.lokasi !== activePit).map(u=>`<option value="${u.id}">${u.unitId} - ${u.nama} (${u.lokasi})</option>`).join('');
+  Modal.show(`Tambahkan Unit ke ${activePit}`,`
+    <div class="form-group"><label>Pilih Unit dari Inventory</label>
+      <select id="addPickU"><option value="">- Pilih Unit -</option>${opts}</select>
+    </div>
+    <div style="font-size:12px;color:#6b7280;">Unit akan dipindahkan dari lokasi sebelumnya ke ${activePit}.</div>
+    <hr style="margin:14px 0;border:none;border-top:1px solid #e5e7eb;">
+    <div style="font-size:12px;color:#6b7280;">Atau tambah unit baru langsung:</div>
+    <div class="modal-actions">
+      <button class="btn btn-outline" onclick="location.href='unit.html'">+ Tambah Unit Baru</button>
+    </div>
+  `,`<button class="btn btn-outline" onclick="Modal.close()">Batal</button>
+     <button class="btn btn-primary" onclick="confirmAddToPit()">Pindahkan ke ${activePit}</button>`);
+}
+
+function confirmAddToPit(){
+  const id = document.getElementById('addPickU').value;
+  if(!id) return App.toast('Pilih unit','error');
+  const u = DB.get('units', id);
+  DB.update('units', id, {lokasi: activePit});
+  DB.addActivity(`Unit ${u.unitId} dipindahkan ke ${activePit}`);
+  Modal.close();
+  loadPits(); renderUnitList(); renderFleets();
+  App.toast('Unit dipindahkan ke '+activePit);
+}
+
+function quickAction(){
+  Modal.show('Aksi Cepat', `
+    <div style="display:flex;flex-direction:column;gap:10px;">
+      <button class="btn btn-outline" onclick="Modal.close();newFleet();">+ Tambah Fleet Baru</button>
+      <button class="btn btn-outline" onclick="Modal.close();addUnitToPit();">⬇ Pindahkan Unit ke PIT</button>
+      <button class="btn btn-outline" onclick="Modal.close();location.href='unit.html'">🚜 Kelola Unit</button>
+    </div>
+  `);
+}
+
+function resetFleet(){
+  App.confirm('Reset semua perubahan fleet di '+activePit+'?', ()=>{
+    App.toast('Direset (demo)');
+  });
+}
+function saveFleet(){
+  DB.addActivity('Penempatan fleet disimpan');
+  App.toast('Perubahan fleet disimpan');
+}
+
+setPit('PIT 3');
+</script>
+</body>
+</html>

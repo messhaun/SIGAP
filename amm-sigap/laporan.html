@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Laporan - AMM SIGAP</title>
+<link rel="stylesheet" href="assets/styles.css">
+<style>
+  @media print {
+    #shell .sidebar, #topbar, .no-print { display:none !important; }
+    .main { padding:0 !important; }
+    .card { box-shadow:none !important; border:1px solid #ddd !important; page-break-inside:avoid; }
+    body { background:white !important; }
+  }
+  .laporan-print {
+    background:white;
+    border:1px solid #e5e7eb;
+    padding:30px;
+    border-radius:12px;
+    font-family:Arial,sans-serif;
+  }
+  .lp-header {
+    border-bottom:3px solid #dc2626;
+    padding-bottom:14px;
+    margin-bottom:20px;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+  }
+  .lp-title { font-size:22px;font-weight:800;color:#1f2937;margin:0; }
+  .lp-sub { color:#6b7280;font-size:13px;margin-top:4px; }
+  .lp-logo {
+    width:60px;height:60px;border-radius:50%;
+    background:linear-gradient(135deg,#dc2626,#991b1b);
+    color:white;display:flex;align-items:center;justify-content:center;
+    font-weight:800;font-size:14px;
+  }
+  .lp-meta { display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px; }
+  .lp-meta-item { background:#f9fafb;padding:10px 12px;border-radius:8px;border-left:3px solid #dc2626; }
+  .lp-meta-item small { color:#6b7280;font-size:11px;display:block;margin-bottom:2px; }
+  .lp-meta-item strong { font-size:13px;color:#1f2937; }
+  .lp-section-title { font-size:15px;font-weight:700;color:#1f2937;margin:18px 0 10px;padding-bottom:6px;border-bottom:2px solid #f3f4f6; }
+  .lp-pit-block {
+    background:#fff5f5;border:1px solid #fecaca;border-radius:10px;
+    padding:14px;margin-bottom:14px;
+  }
+  .lp-pit-head { display:flex;justify-content:space-between;align-items:center;margin-bottom:10px; }
+  .lp-pit-name { font-weight:700;color:#dc2626;font-size:14px; }
+  .lp-gl-name { font-size:13px;color:#374151; }
+  .lp-table { width:100%;border-collapse:collapse;font-size:12px; }
+  .lp-table th { background:#dc2626;color:white;padding:8px;text-align:left;font-weight:600; }
+  .lp-table td { padding:8px;border-bottom:1px solid #e5e7eb; }
+  .lp-table tr:nth-child(even) td { background:#fafafa; }
+</style>
+</head>
+<body>
+<div id="shell" class="app">
+  <main class="main">
+    <header id="topbar" data-title="Laporan" data-sub="Generate dan kelola laporan penugasan harian"></header>
+
+    <!-- Tabs -->
+    <div class="tabs no-print" style="margin-bottom:18px;">
+      <button class="tab active" onclick="switchTab('generate',this)">📄 Generate Laporan</button>
+      <button class="tab" onclick="switchTab('riwayat',this)">📚 Riwayat Laporan</button>
+    </div>
+
+    <!-- TAB: Generate -->
+    <div id="tab-generate">
+      <div style="display:grid;grid-template-columns:320px 1fr;gap:18px;" class="laporan-grid">
+        <!-- Left: Form -->
+        <div class="card no-print" style="padding:18px;height:fit-content;position:sticky;top:80px;">
+          <h3 style="margin:0 0 14px;font-size:16px;">Filter Laporan</h3>
+          
+          <div class="form-group">
+            <label>Tipe Laporan</label>
+            <select id="lpTipe">
+              <option value="harian">Harian</option>
+              <option value="mingguan">Mingguan</option>
+              <option value="bulanan">Bulanan</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Tanggal Mulai</label>
+            <input type="date" id="lpStart">
+          </div>
+          <div class="form-group">
+            <label>Tanggal Akhir</label>
+            <input type="date" id="lpEnd">
+          </div>
+          <div class="form-group">
+            <label>Shift</label>
+            <select id="lpShift">
+              <option value="all">Semua Shift</option>
+              <option value="day" selected>Day Shift</option>
+              <option value="night">Night Shift</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Lokasi / PIT</label>
+            <select id="lpLokasi">
+              <option value="">Semua Lokasi</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Group Leader</label>
+            <select id="lpGl">
+              <option value="">Semua GL</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Tipe Unit</label>
+            <select id="lpUnit">
+              <option value="">Semua Unit</option>
+              <option value="DT">Dump Truck</option>
+              <option value="Excavator">Excavator</option>
+              <option value="Dozer">Dozer</option>
+              <option value="Grader">Grader</option>
+              <option value="Wheel Loader">Wheel Loader</option>
+              <option value="SRT">SRT</option>
+            </select>
+          </div>
+          
+          <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px;">
+            <button class="btn-primary btn-block" onclick="generatePreview()">🔍 Generate Preview</button>
+            <button class="btn-outline btn-block" onclick="window.print()">🖨️ Print / Simpan PDF</button>
+            <button class="btn-outline btn-block" onclick="downloadPDF()">⬇️ Download PDF</button>
+            <button class="btn-outline btn-block" onclick="saveLaporan()">💾 Simpan ke Riwayat</button>
+          </div>
+
+          <div style="margin-top:16px;padding-top:14px;border-top:1px solid #f3f4f6;">
+            <strong style="font-size:12px;color:#6b7280;">📊 Sumber Data</strong>
+            <ul style="margin:8px 0 0;padding-left:18px;font-size:12px;color:#6b7280;line-height:1.7;">
+              <li>Daily Manpower</li>
+              <li>Group Leader (per PIT)</li>
+              <li>Fleet Setting</li>
+              <li>Operator (kompetensi)</li>
+              <li>Lokasi / PIT</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Right: Preview -->
+        <div>
+          <div id="lpPreview" class="laporan-print"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: Riwayat -->
+    <div id="tab-riwayat" style="display:none;">
+      <div class="card" style="padding:18px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <h3 style="margin:0;">Riwayat Laporan</h3>
+          <input type="text" id="rSearch" placeholder="Cari laporan..." oninput="renderRiwayat()" style="max-width:280px;">
+        </div>
+        <table class="data-table" id="rTable">
+          <thead><tr><th>No</th><th>Tipe</th><th>Periode</th><th>Lokasi</th><th>GL</th><th>Dibuat</th><th>Aksi</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script src="assets/db.js"></script>
+<script src="assets/logo.js"></script>
+<script src="assets/app.js"></script>
+<script>
+DB.init();
+App.init('laporan');
+
+// Set default: tanggal hari ini, shift sesuai jam sekarang
+document.getElementById('lpStart').value = App.todayISO();
+document.getElementById('lpEnd').value = App.todayISO();
+const curShift = App.getCurrentShift();
+document.getElementById('lpShift').value = curShift.isDay ? 'day' : 'night';
+
+// Init filters
+DB.list('lokasi').forEach(l=> document.getElementById('lpLokasi').innerHTML += `<option value="${l.nama}">${l.nama}</option>`);
+DB.list('groupLeaders').forEach(g=> document.getElementById('lpGl').innerHTML += `<option value="${g.id}">${g.nama}</option>`);
+
+function switchTab(name, el){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('tab-generate').style.display = name==='generate'?'block':'none';
+  document.getElementById('tab-riwayat').style.display = name==='riwayat'?'block':'none';
+  if(name==='riwayat') renderRiwayat();
+}
+
+function generatePreview(){
+  const tipe = document.getElementById('lpTipe').value;
+  const start = document.getElementById('lpStart').value;
+  const end = document.getElementById('lpEnd').value;
+  const shift = document.getElementById('lpShift').value;
+  const fLokasi = document.getElementById('lpLokasi').value;
+  const fGl = document.getElementById('lpGl').value;
+  const fUnit = document.getElementById('lpUnit').value;
+  
+  const shiftLabel = shift==='all'?'Semua Shift':(shift==='day'?'Day Shift (07:00 - 19:00)':'Night Shift (19:00 - 07:00)');
+  const dateLabel = start===end ? formatDate(start) : `${formatDate(start)} - ${formatDate(end)}`;
+  
+  // Get GLs grouped by PIT
+  let gls = DB.list('groupLeaders').filter(g=> g.pit && g.pit!=='');
+  if(fLokasi) gls = gls.filter(g=> g.pit===fLokasi);
+  if(fGl) gls = gls.filter(g=> String(g.id)===String(fGl));
+  
+  // Group by PIT
+  const byPit = {};
+  gls.forEach(g=>{
+    if(!byPit[g.pit]) byPit[g.pit] = {pit:g.pit, gls:[]};
+    byPit[g.pit].gls.push(g);
+  });
+  
+  // Get assignments
+  const dm = DB.getDailyManpower() || {};
+  const fleets = DB.getFleets() || [];
+  
+  let pitBlocks = '';
+  let totalOp = 0, totalUnit = 0;
+  
+  Object.values(byPit).forEach(p=>{
+    const pitFleets = fleets.filter(f=> f.lokasi===p.pit);
+    // Build operator list for this PIT - filter by assigned operators with on unit
+    const onUnitOps = [];
+    Object.entries(dm).forEach(([type, arr])=>{
+      if(fUnit && type!==fUnit) return;
+      arr.filter(a=> a.status==='On Unit').forEach(a=>{
+        const op = DB.get('operators', a.operatorId);
+        if(op){
+          // Match to a fleet in this PIT
+          const fleet = pitFleets[onUnitOps.length % Math.max(1,pitFleets.length)];
+          onUnitOps.push({op, type, fleet: fleet?.nama || '-', unitCode: fleet?.units?.[0]?.kode || '-'});
+        }
+      });
+    });
+    
+    totalOp += onUnitOps.length;
+    totalUnit += pitFleets.length;
+    
+    const glHeader = p.gls.map(g=> `<div class="lp-gl-name"><strong>${g.nama}</strong> · ${g.jabatan} · ${g.noHp||'-'}</div>`).join('');
+    
+    const opRows = onUnitOps.length? onUnitOps.map((x,i)=>`
+      <tr>
+        <td>${i+1}</td>
+        <td>${x.op.nama}</td>
+        <td>OP-${String(x.op.id).padStart(4,'0')}</td>
+        <td>${unitLabel(x.type)}</td>
+        <td>${x.unitCode}</td>
+        <td>${x.fleet}</td>
+        <td><span class="badge badge-orange">On Unit</span></td>
+      </tr>
+    `).join('') : '<tr><td colspan="7" style="text-align:center;color:#999;padding:14px;">Tidak ada data penugasan</td></tr>';
+    
+    pitBlocks += `
+      <div class="lp-pit-block">
+        <div class="lp-pit-head">
+          <div>
+            <div class="lp-pit-name">📍 ${p.pit}</div>
+            ${glHeader}
+          </div>
+          <div style="text-align:right;font-size:12px;color:#6b7280;">
+            <div><strong>${onUnitOps.length}</strong> Operator On Unit</div>
+            <div><strong>${pitFleets.length}</strong> Fleet</div>
+          </div>
+        </div>
+        <table class="lp-table">
+          <thead><tr><th>No</th><th>Nama Operator</th><th>ID</th><th>Tipe Unit</th><th>Kode Unit</th><th>Fleet</th><th>Status</th></tr></thead>
+          <tbody>${opRows}</tbody>
+        </table>
+      </div>
+    `;
+  });
+  
+  if(!pitBlocks) pitBlocks = '<div class="empty-mini" style="padding:40px;">Tidak ada data laporan untuk filter yang dipilih.</div>';
+  
+  const html = `
+    <div class="lp-header">
+      <div>
+        <h2 class="lp-title">LAPORAN PENUGASAN ${tipe.toUpperCase()}</h2>
+        <div class="lp-sub">PT Antareja Mahada Makmur · Departemen Produksi · Manpower</div>
+      </div>
+      <div class="lp-logo">AMM</div>
+    </div>
+    <div class="lp-meta">
+      <div class="lp-meta-item"><small>Periode</small><strong>${dateLabel}</strong></div>
+      <div class="lp-meta-item"><small>Shift</small><strong>${shiftLabel}</strong></div>
+      <div class="lp-meta-item"><small>Total Operator</small><strong>${totalOp} Orang</strong></div>
+      <div class="lp-meta-item"><small>Total Fleet</small><strong>${totalUnit} Fleet</strong></div>
+    </div>
+    
+    <div class="lp-section-title">Detail Penugasan per Lokasi / PIT</div>
+    ${pitBlocks}
+    
+    <div style="margin-top:30px;display:grid;grid-template-columns:1fr 1fr;gap:30px;font-size:12px;color:#374151;">
+      <div>
+        <div style="margin-bottom:50px;">Diketahui oleh,</div>
+        <div style="border-top:1px solid #999;padding-top:6px;width:200px;"><strong>Section Head Produksi</strong></div>
+      </div>
+      <div style="text-align:right;">
+        <div style="margin-bottom:50px;">Dibuat oleh,</div>
+        <div style="border-top:1px solid #999;padding-top:6px;width:200px;margin-left:auto;"><strong>${DB.currentUser()?.nama || 'GL Manpower'}</strong></div>
+      </div>
+    </div>
+    
+    <div style="margin-top:20px;text-align:center;font-size:11px;color:#9ca3af;border-top:1px solid #f3f4f6;padding-top:10px;">
+      Dokumen ini di-generate otomatis oleh AMM SIGAP pada ${new Date().toLocaleString('id-ID')}
+    </div>
+  `;
+  
+  document.getElementById('lpPreview').innerHTML = html;
+  App.toast('Preview laporan berhasil di-generate','success');
+}
+
+function formatDate(d){
+  if(!d) return '-';
+  const date = new Date(d);
+  return date.toLocaleDateString('id-ID', {day:'2-digit', month:'long', year:'numeric'});
+}
+
+function downloadPDF(){
+  // Use print as PDF since browsers support "Save as PDF"
+  App.toast('Mengarahkan ke dialog Print → pilih "Save as PDF"','success');
+  setTimeout(()=> window.print(), 500);
+}
+
+function saveLaporan(){
+  const tipe = document.getElementById('lpTipe').value;
+  const start = document.getElementById('lpStart').value;
+  const end = document.getElementById('lpEnd').value;
+  const lokasi = document.getElementById('lpLokasi').value || 'Semua Lokasi';
+  const glId = document.getElementById('lpGl').value;
+  const glName = glId ? DB.get('groupLeaders', glId)?.nama : 'Semua GL';
+  
+  DB.addLaporanRiwayat({
+    tipe, periode: start===end?formatDate(start):`${formatDate(start)} - ${formatDate(end)}`,
+    lokasi, gl: glName,
+    createdAt: new Date().toLocaleString('id-ID'),
+    createdBy: DB.currentUser()?.nama || 'Admin'
+  });
+  DB.addActivity('Laporan disimpan ke riwayat', tipe + ' - ' + lokasi);
+  App.toast('Laporan berhasil disimpan ke riwayat','success');
+}
+
+function renderRiwayat(){
+  const q = (document.getElementById('rSearch').value||'').toLowerCase();
+  let rows = DB.list('laporanRiwayat') || [];
+  if(q) rows = rows.filter(r=> JSON.stringify(r).toLowerCase().includes(q));
+  rows.sort((a,b)=> b.id - a.id);
+  
+  const tbody = document.querySelector('#rTable tbody');
+  tbody.innerHTML = rows.map((r,i)=>`
+    <tr>
+      <td>${i+1}</td>
+      <td><span class="badge badge-blue">${r.tipe}</span></td>
+      <td>${r.periode}</td>
+      <td>${r.lokasi}</td>
+      <td>${r.gl}</td>
+      <td><div>${r.createdBy}</div><small style="color:#999;">${r.createdAt}</small></td>
+      <td>
+        <button class="icon-btn" title="Cetak ulang" onclick="App.toast('Membuka preview...','success')">🖨️</button>
+        <button class="icon-btn icon-danger" title="Hapus" onclick="delRiwayat(${r.id})">🗑️</button>
+      </td>
+    </tr>
+  `).join('') || `<tr><td colspan="7" style="text-align:center;color:#999;padding:30px;">Belum ada riwayat laporan</td></tr>`;
+}
+
+function delRiwayat(id){
+  App.confirm('Hapus laporan ini dari riwayat?', ()=>{
+    DB.remove('laporanRiwayat', id);
+    DB.addActivity('Laporan dihapus dari riwayat', '');
+    App.toast('Laporan dihapus','success');
+    renderRiwayat();
+  });
+}
+
+// Initial preview
+generatePreview();
+</script>
+</body>
+</html>
